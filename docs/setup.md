@@ -2,68 +2,59 @@
 
 Region: London (`eu-west-2`). You run these steps once. After that, every push to `main` is tested and deployed by GitHub Actions.
 
-## 1. Create the roles, WhatsApp topic and budget alarm
-
-`infra/setup.yaml` creates a role that lets the app do only what it needs, a role that only this repository can deploy with, and an email warning when costs pass half of $10 a month.
+## 1. Set everything up
 
 ```bash
-aws cloudformation deploy --region eu-west-2 --stack-name heatwave-setup --template-file infra/setup.yaml \
-  --capabilities CAPABILITY_IAM --parameter-overrides BudgetEmail=YOUR_EMAIL
-aws cloudformation describe-stacks --region eu-west-2 --stack-name heatwave-setup --query "Stacks[0].Outputs"
+bash scripts/setup-aws.sh prepare YOUR_EMAIL
 ```
 
-If it says the GitHub provider already exists, add `ExistingGitHubProviderArn=<its ARN>`.
+This creates, from `infra/setup.yaml`, the roles, the WhatsApp topic and an email warning when costs pass half of $10 a month. It then creates the Amplify app, connects its integrations and sets the GitHub variables. The app and each deploy role can do only what the template lists. If it says the GitHub provider already exists, add `ExistingGitHubProviderArn=<its ARN>` to the `stack BudgetEmail` line in the script.
 
-## 2. Create the app and give it its role
+## 2. Put it online
 
 ```bash
-aws amplifygen3 create --region eu-west-2 --name heatwave-tracker --role-permissions-mode full
-aws amplifygen3 env edit --region eu-west-2 --env production --role-arn <AppRoleArn>
+bash scripts/setup-aws.sh deploy
 ```
 
-`full` means the app can use everything its role allows, which WhatsApp needs. `AppRoleArn` allows very little. Run the second command before the first deployment: until then the app has the broad role that Amplify creates.
+Later, every push to `main` deploys by itself, and every pull request gets its own preview with its own database. The addresses are in the summary of the GitHub Actions run.
 
-## 3. Set the app's settings
+## 3. Turn on the evening alerts
 
 ```bash
-openssl rand -hex 32 > .secrets/app-secret   # .secrets/ is never committed
-tr -d '\n' < .secrets/app-secret | aws amplifygen3 var set APP_SECRET --secret --region eu-west-2 -e production
-tr -d '\n' < .secrets/app-secret | gh secret set APP_SECRET --env production
-aws amplifygen3 var set BEDROCK_REGION eu-west-2 --region eu-west-2 -e production
-aws amplifygen3 var set BEDROCK_MODEL_ID amazon.nova-lite-v1:0 --region eu-west-2 -e production
+bash scripts/setup-aws.sh live https://YOUR_LIVE_ADDRESS
 ```
 
-Create the GitHub environment `production` first (repository Settings, Environments) and limit it to the `main` branch.
-
-## 4. Turn on deployment
+## 4. Make yourself a moderator
 
 ```bash
-gh variable set DEPLOY_ROLE_ARN --body <DeployRoleArn>
+bash scripts/setup-aws.sh moderator YOUR_EMAIL
 ```
 
-Push to `main`. When the deployment finishes, open its address, then:
-
-```bash
-gh variable set APP_URL --body https://YOUR_LIVE_ADDRESS
-```
+Open `/team` on the live site, type your email and choose "Set or reset password". There you can remove false or abusive reports. Nobody can sign up: every account is made with this command, and every account can remove reports.
 
 ## 5. Connect WhatsApp
 
 1. In the AWS console (London), open AWS End User Messaging, then Social messaging, and add a WhatsApp business account. The phone number must be able to receive a text or call, and must not be in use in the WhatsApp app.
-2. Set its event destination to the topic in `WhatsAppTopicArn`.
+2. Set its event destination to the topic whose name starts with `heatwave-setup-WhatsAppTopic`.
 3. Create a **utility** template named `heat_alert`, language English (`en`), and wait for Meta to approve it:
 
    > Heat alert for {{1}}: tomorrow it will feel like {{2}}. {{3}} Reply STOP to end these alerts.
 
    Samples: `Kano`, `41°C`, `Stay out of the midday sun and drink water often.`
-4. Set the numbers, then deploy again:
+4. Set the numbers, then run the deploy command again:
 
    ```bash
    aws amplifygen3 var set WHATSAPP_NUMBER <number in full, digits only> --region eu-west-2 -e production
    aws amplifygen3 var set WHATSAPP_PHONE_NUMBER_ID <phone-number-id-...> --region eu-west-2 -e production
-   aws amplifygen3 var set WHATSAPP_TOPIC_ARN <WhatsAppTopicArn> --region eu-west-2 -e production
    ```
-5. After that deployment, run step 1 again with `AppUrl=https://YOUR_LIVE_ADDRESS` added. This connects incoming messages to the app.
+
+## If something breaks
+
+```bash
+bash scripts/setup-aws.sh rollback
+```
+
+The previous version of the site is back within moments. The database is not rolled back: schema changes have their reversal in `db/rollback/`.
 
 ## Switching things off
 

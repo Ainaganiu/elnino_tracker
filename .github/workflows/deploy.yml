@@ -20,12 +20,18 @@ jobs:
 
   deploy:
     needs: test
-    # Turned on by setting the DEPLOY_ROLE_ARN variable, once the AWS setup in docs/setup.md is done.
-    if: github.event_name == 'push' && vars.DEPLOY_ROLE_ARN != ''
+    # Turned on by the variables that scripts/setup-aws.sh sets. Pushes to main go to production. Pull requests from this
+    # repository get a preview with its own database; those from forks never do.
+    if: >-
+      (github.event_name == 'push' && vars.DEPLOY_ROLE_ARN != '') ||
+      (github.event_name == 'pull_request' && vars.PREVIEW_DEPLOY_ROLE_ARN != ''
+      && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    environment: production
-    concurrency: { group: production }
+    environment: ${{ github.event_name == 'push' && 'production' || 'preview' }}
+    concurrency: { group: "${{ github.event_name == 'push' && 'production' || 'preview' }}" }
     permissions: { contents: read, id-token: write }
+    env:
+      TARGET: ${{ github.event_name == 'push' && 'production' || 'preview' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -37,5 +43,11 @@ jobs:
           unzip -q awscliv2.zip && sudo ./aws/install --update
           aws amplifygen3 help > /dev/null
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with: { role-to-assume: "${{ vars.DEPLOY_ROLE_ARN }}", aws-region: eu-west-2 }
-      - run: aws amplifygen3 deploy -e production
+        with:
+          role-to-assume: ${{ github.event_name == 'push' && vars.DEPLOY_ROLE_ARN || vars.PREVIEW_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-2
+      - name: Deploy
+        run: |
+          set -o pipefail
+          aws amplifygen3 deploy -e "$TARGET" | tee "$RUNNER_TEMP/deploy.log"
+          { echo "### $TARGET"; grep -o 'https://[^ ]*' "$RUNNER_TEMP/deploy.log" | sort -u || true; } >> "$GITHUB_STEP_SUMMARY"

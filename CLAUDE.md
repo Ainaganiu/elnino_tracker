@@ -86,7 +86,7 @@ Four criteria, 25% each: technical innovation and originality (also the tie-brea
 - Health text is general advice. No diagnosis, medicine doses or emergency triage: point to a health worker, and to 112 for danger signs.
 - Store locations coarsely: about 1 km for saved places, about 100 m for reports. Reports expire after 24 hours.
 - The AI assistant asks for confirmation before it saves anything, and gets no names or contact details.
-- No sign-in and no accounts (decided December 27, 2026; replaces the sign-in and email stories in `plans/`).
+- Visitors never sign in and have no accounts (decided December 27, 2026; replaces the sign-in and email stories in `plans/`). Sign-in exists only for moderators, at `/team`. Keep sign-up closed: every account can remove reports.
 - Alerts go out on WhatsApp through AWS End User Messaging. People opt in by sending a pre-filled WhatsApp message and opt out by replying STOP.
 - White, blue and black interface, with red (`#d0021b`) only for danger. Always pair colour with words.
 
