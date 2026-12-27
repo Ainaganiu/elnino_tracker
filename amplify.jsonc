@@ -13,7 +13,9 @@
     "auth": {
       "appName": "Heatwave tracker",
       "emailAndPassword": {
-        "enabled": false
+        "enabled": true,
+        "disableSignUp": true,
+        "minPasswordLength": 12
       }
     }
   }

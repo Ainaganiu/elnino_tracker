@@ -12,6 +12,17 @@ Built with Next.js on AWS Amplify, for the AWS "Amplify Your Ideas" hackathon (`
 - **Alerts:** a WhatsApp message the evening before a dangerous day. No account needed.
 - **Assistant:** answers heat questions from the live forecast. Danger signs always get a fixed answer that points to 112.
 
+## How it uses AWS Amplify
+
+| Amplify feature | Used for |
+| --- | --- |
+| Hosting | The Next.js site and its API routes, deployed by GitHub Actions |
+| Preview and rollback | Each pull request gets a preview with its own database; one command restores the previous version |
+| Database | PostgreSQL for reports, alert requests and usage limits, with row level security |
+| Data API | Every read and write, from the server and from the moderation page |
+| Auth | Moderator sign-in at `/team` to remove false or abusive reports. Visitors never sign in |
+| Integrations | Amazon Bedrock for the assistant, and Amazon SNS for WhatsApp messages |
+
 ## Run it
 
 Needs Node.js 24.
@@ -27,7 +38,7 @@ Checks: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 
 ## Privacy
 
-There are no accounts. Your place is kept in your browser. Reports store an area of about 100 metres. A phone number is stored only if you ask for WhatsApp alerts, and is deleted when you reply STOP.
+Visitors have no accounts. Your place is kept in your browser. Reports store an area of about 100 metres. A phone number is stored only if you ask for WhatsApp alerts, and is deleted when you reply STOP.
 
 ## Data and credits
 

@@ -75,6 +75,56 @@ Resources:
                 Resource: !Sub arn:aws:social-messaging:${AWS::Region}:${AWS::AccountId}:phone-number-id/*
       Tags: [{ Key: project, Value: !Ref AppName }]
 
+  # The same for previews of pull requests: its own database, and no WhatsApp.
+  PreviewAppRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: amplifygen3.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/preview
+      Policies:
+        - PolicyName: app
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: PushLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource:
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/amplifygen3/${AppName}/build:log-stream:*
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/amplifygen3/${AppName}/preview/runtime-logs.local:log-stream:*
+              - Sid: CreateLogGroups
+                Effect: Allow
+                Action: logs:CreateLogGroup
+                Resource:
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/amplifygen3/${AppName}/build:*
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/amplifygen3/${AppName}/preview/runtime-logs.local:*
+              - Sid: CacheInvalidation
+                Effect: Allow
+                Action: [amplifygen3:StartCacheRevalidation, amplifygen3:ResetCache]
+                Resource: !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/preview/deployment/*
+              - Sid: BackendConnect
+                Effect: Allow
+                Action: amplifygen3:Connect
+                Resource: !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/preview/branch/*
+                Condition: { StringEquals: { aws:ResourceAccount: !Ref AWS::AccountId } }
+              - Sid: BackendDatabaseToken
+                Effect: Allow
+                Action: signin:CreateOAuth2Token
+                Resource: !Sub arn:aws:signin:${AWS::Region}:${AWS::AccountId}:service-principal/amplifygen3.amazonaws.com
+              - Sid: AskOneModel
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0
+      Tags: [{ Key: project, Value: !Ref AppName }]
+
   GitHubProvider:
     Type: AWS::IAM::OIDCProvider
     Condition: CreateProvider
@@ -112,6 +162,50 @@ Resources:
                 Effect: Allow
                 Action: iam:PassRole
                 Resource: !GetAtt AppRole.Arn
+                Condition: { StringEquals: { iam:PassedToService: amplifygen3.amazonaws.com } }
+      Tags: [{ Key: project, Value: !Ref AppName }]
+
+  # Used by pull requests, so it cannot touch the production environment.
+  PreviewDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !If [CreateProvider, !Ref GitHubProvider, !Ref ExistingGitHubProviderArn] }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${Repository}:environment:preview
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Every Amplify action, but on this one app only: a deployment also creates uploads, builds and migrations.
+              - Sid: ThisAppOnly
+                Effect: Allow
+                Action: amplifygen3:*
+                Resource:
+                  - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}
+                  - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/preview
+                  - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/preview/*
+              - Sid: NeverProduction
+                Effect: Deny
+                Action: amplifygen3:*
+                Resource:
+                  - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/production
+                  - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/production/*
+              - Sid: NeverDelete
+                Effect: Deny
+                Action: amplifygen3:Delete*
+                Resource: "*" # a deny, so the widest scope is the safest
+              - Sid: KeepAppRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt PreviewAppRole.Arn
                 Condition: { StringEquals: { iam:PassedToService: amplifygen3.amazonaws.com } }
       Tags: [{ Key: project, Value: !Ref AppName }]
 
@@ -159,4 +253,6 @@ Resources:
 Outputs:
   AppRoleArn: { Value: !GetAtt AppRole.Arn }
   DeployRoleArn: { Value: !GetAtt DeployRole.Arn }
+  PreviewAppRoleArn: { Value: !GetAtt PreviewAppRole.Arn }
+  PreviewDeployRoleArn: { Value: !GetAtt PreviewDeployRole.Arn }
   WhatsAppTopicArn: { Value: !Ref WhatsAppTopic }
