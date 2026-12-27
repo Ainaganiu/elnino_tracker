@@ -6,8 +6,8 @@ import { ALERT_MAX, ALERT_MIN } from "@/lib/alert-request";
 import { type AssistantAnswer, assistantInput, EMERGENCY_ANSWER, isEmergency, isUnsafeAnswer } from "@/lib/assistant";
 import { MY_LOCATION, placeLabel } from "@/lib/default-place";
 import { clock, coolestWindow, dayHeadline } from "@/lib/heat";
-import { getHeatReport } from "@/lib/heat-report";
-import { coolPlacesNear, type Place, searchPlaces } from "@/lib/places";
+import { coolPlacesNear, type Place } from "@/lib/places";
+import { heatForVisitor, searchForVisitor } from "@/lib/server/allowance";
 import { takeQuota, visitorKey } from "@/lib/server/db";
 import { problem } from "@/lib/server/http";
 
@@ -21,7 +21,7 @@ When someone wants an alert, call proposeAlert. It only prepares the request, wh
 If the question is not about heat, weather, water, shade or this app, say what you can help with.`;
 
 async function heatFacts(place: Place) {
-  const { now, hours, days, anomaly } = await getHeatReport(place.lat, place.lon);
+  const { now, hours, days, anomaly } = await heatForVisitor(place.lat, place.lon);
   const daytime = hours.filter((h) => { const hour = Number(h.time.slice(11, 13)); return hour >= Math.max(5, now.hour) && hour <= 20; });
   const coolest = coolestWindow(daytime);
   return {
@@ -56,7 +56,7 @@ async function askModel(question: string, place: Place, modelId: string): Promis
         description: "Today's heat, the coolest hours left today and the next days. Leave town out for the person's own place.",
         inputSchema: z.object({ town: z.string().max(80).optional() }),
         execute: async ({ town }) => {
-          const where = town ? (await searchPlaces(town, 1))[0] : place;
+          const where = town ? (await searchForVisitor(town, 1))[0] : place;
           return where ? heatFacts(where) : { error: "Town not found" };
         },
       }),
