@@ -2,7 +2,9 @@ import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, Playfair } from "next/font/google";
 import type { ReactNode } from "react";
 import { Assistant } from "@/components/assistant";
+
 import { HeatProvider } from "@/components/heat-provider";
+import { Offline } from "@/components/offline";
 import { SiteHeader } from "@/components/site-header";
 import { DEFAULT_PLACE } from "@/lib/default-place";
 import { getHeatReport } from "@/lib/heat-report";
@@ -27,6 +29,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <SiteHeader />
           <main>{children}</main>
           <Assistant />
+          <Offline />
         </HeatProvider>
         <footer className="wrap border-t-[1.5px] border-black py-8 pb-28 text-[15px]">
           <p>General advice, not medical care. In an emergency call <a className="underline" href="tel:112">112</a>.</p>

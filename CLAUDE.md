@@ -89,6 +89,9 @@ Four criteria, 25% each: technical innovation and originality (also the tie-brea
 - The AI assistant asks for confirmation before it saves anything, and gets no names or contact details.
 - Visitors never sign in and have no accounts (decided December 27, 2026; replaces the sign-in and email stories in `plans/`). Sign-in exists only for moderators, at `/team`. Keep sign-up closed: every account can remove reports.
 - Alerts go out on WhatsApp through AWS End User Messaging. People opt in by sending a pre-filled WhatsApp message and opt out by replying STOP. Email alerts go out through Amazon SES (added December 27, 2026): people confirm by a link before the address is saved, and every email has a stop link. Never put an address in a URL or a log.
+- First aid text follows CDC/NIOSH, NHS and WHO guidance (sources in `src/app/first-aid/page.tsx`). Check them before changing it.
+- A saved forecast is shown offline only on its own day.
+- The app is in English only (decided December 27, 2026).
 - White, blue and black interface, with red (`#d0021b`) only for danger. Always pair colour with words.
 
 ## Data sources
@@ -99,4 +102,4 @@ Four criteria, 25% each: technical innovation and originality (also the tie-brea
 | NASA POWER | 1991 to 2020 averages | Credit NASA POWER |
 | NOAA CPC | El Niño index | Public data |
 | geoBoundaries (GRID3) | State boundaries | CC BY 4.0, credit required |
-| OpenStreetMap | Parks, libraries, malls, water points | ODbL, credit required |
+| OpenStreetMap | Places on the map, local areas | ODbL, credit required |

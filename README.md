@@ -6,11 +6,12 @@ Built with Next.js on AWS Amplify, for the AWS "Amplify Your Ideas" hackathon (`
 
 ## What it does
 
-- **Today:** how hot it feels hour by hour, when to stay out of the sun, and advice for outdoor workers, older adults, pregnant people, athletes and children.
+- **Today:** how hot it feels hour by hour, the coolest time for a market trip, farm work or exercise, how hot the night will be, and advice for outdoor workers, older adults, pregnant people, athletes and children. Save the towns of family and friends, hear the advice read aloud, or share it.
 - **Map:** how far each state is from its normal high, the week ahead and local areas in each state, and a street map of over 19,000 places that help in the heat: water, shade, food, shelter, clinics and markets.
 - **Reports:** neighbours post power cuts, water shortages and extreme heat. Reports disappear after 24 hours.
-- **Alerts:** a WhatsApp message the evening before a dangerous day. No account needed.
+- **Alerts:** a WhatsApp message or email the evening before a dangerous day. No account needed.
 - **Assistant:** answers heat questions from the live forecast. Danger signs always get a fixed answer that points to 112.
+- **First aid:** signs of heat stroke and heat exhaustion, and what to do. It opens without internet, like the last forecast.
 
 ## How it uses AWS Amplify
 
@@ -46,7 +47,7 @@ Visitors have no accounts. Your place is kept in your browser. Reports store an 
 - 1991 to 2020 averages: [NASA POWER](https://power.larc.nasa.gov/), adjusted to match Open-Meteo using 2020 data
 - El Niño index: [NOAA Climate Prediction Center](https://www.cpc.ncep.noaa.gov/)
 - State boundaries: GRID3 through [geoBoundaries](https://www.geoboundaries.org/) (CC BY 4.0), simplified
-- Parks, libraries, malls and water points: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL)
+- Places and local areas: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL)
 - Street map: [OpenFreeMap](https://openfreemap.org/) and OpenMapTiles
 
 Health information in this app is general advice, not medical care.

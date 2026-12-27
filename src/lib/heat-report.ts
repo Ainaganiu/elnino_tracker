@@ -1,4 +1,4 @@
-import { anomaly, type HourReading } from "./heat.ts";
+import { anomaly, type HourReading, tonightLow } from "./heat.ts";
 import { getNormals, NIGERIAN_PLACES } from "./climate.ts";
 import { type Day, type Forecast, getForecast, localTime } from "./weather.ts";
 
@@ -6,7 +6,10 @@ export interface HeatReport {
   source: Forecast["source"];
   asOf: number; // when this was worked out, in milliseconds
   now: { hour: number; date: string; feelsLike: number };
+  timezone: string;
   hours: HourReading[]; // today, from midnight
+  tomorrow: HourReading[]; // empty when the forecast ends today
+  tonight: number | null; // the lowest it will feel overnight
   days: Day[]; // today first
   anomaly: number | null; // today's high against the 1991-2020 average for the month
 }
@@ -17,10 +20,12 @@ export interface HeatReport {
  */
 export function readingsAt(forecast: Forecast, at: Date): Omit<HeatReport, "anomaly"> {
   const { date, hour } = localTime(forecast.timezone, at);
-  const hours = forecast.hours.filter((h) => h.time.startsWith(date)).map(({ time, feelsLike }) => ({ time, feelsLike }));
+  const hoursOf = (day: string | undefined) => (day ? forecast.hours.filter((h) => h.time.startsWith(day)).map(({ time, feelsLike }) => ({ time, feelsLike })) : []);
+  const hours = hoursOf(date);
   const days = forecast.days.filter((d) => d.date >= date);
   if (days[0]?.date !== date || !hours[hour]) throw new Error(`The forecast has no readings for ${date}`);
-  return { source: forecast.source, asOf: at.getTime(), now: { hour, date, feelsLike: hours[hour].feelsLike }, hours, days };
+  const tomorrow = hoursOf(days[1]?.date);
+  return { source: forecast.source, asOf: at.getTime(), now: { hour, date, feelsLike: hours[hour].feelsLike }, timezone: forecast.timezone, hours, tomorrow, tonight: tonightLow(hours, tomorrow, hour), days };
 }
 
 export async function getHeatReport(lat: number, lon: number): Promise<HeatReport> {

@@ -85,3 +85,19 @@ export function dayHeadline(hours: readonly HourReading[], now: number, groups: 
   if (worst === 1) return `Take it slow ${span}`;
   return worst === 2 ? `Stay out of the sun ${span}` : `Extreme heat: stay indoors ${span}`;
 }
+
+/** The date and hour on the wall clock in a time zone. */
+export function localTime(timezone: string, at: Date): { date: string; hour: number } {
+  const text = at.toLocaleString("sv-SE", { timeZone: timezone }); // "2026-12-27 09:05:00"
+  return { date: text.slice(0, 10), hour: Number(text.slice(11, 13)) };
+}
+
+/**
+ * The lowest it will feel tonight, from 9 pm to 6 am. Before 6 am, the rest of this night. Null when hours are missing.
+ * WHO's ideal of 24° indoors at night is out of reach on most nights in Nigeria, so the app does not warn on that. It
+ * calls a night hot when it never drops out of the same "take it slow" band that it uses by day.
+ */
+export function tonightLow(today: readonly HourReading[], tomorrow: readonly HourReading[], now: number): number | null {
+  const night = now < 6 ? today.slice(now, 6) : [...today.slice(Math.max(21, now)), ...tomorrow.slice(0, 6)];
+  return night.length && (now < 6 || tomorrow.length >= 6) ? Math.round(Math.min(...night.map((h) => h.feelsLike))) : null;
+}

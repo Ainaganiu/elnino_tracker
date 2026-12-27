@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const TABS = [["/", "Today"], ["/map", "Map"], ["/reports", "Reports"], ["/alerts", "Alerts"]] as const;
+const TABS = [["/", "Today"], ["/map", "Map"], ["/reports", "Reports"], ["/alerts", "Alerts"], ["/first-aid", "First aid"]] as const;
 
 export function SiteHeader() {
   const path = usePathname();
