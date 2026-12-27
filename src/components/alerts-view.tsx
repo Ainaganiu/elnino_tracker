@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { ALERT_MAX, ALERT_MIN, alertRequest } from "@/lib/alert-request";
-import { MY_LOCATION } from "@/lib/default-place";
+import { townOf } from "@/lib/default-place";
 import { riskLevel } from "@/lib/heat";
 import { useHeat } from "./heat-provider";
 import { LEVELS } from "./levels";
@@ -20,7 +20,7 @@ function AlertForm({ number, email, params }: { number: string | null; email: bo
   const [town, setTown] = useState<string | null>(params.get("place"));
   const [limit, setLimit] = useState(asked >= ALERT_MIN && asked <= ALERT_MAX ? asked : 39);
   const [by, setBy] = useState<"whatsapp" | "email">(!number && email ? "email" : "whatsapp");
-  const name = town ?? (place.name === MY_LOCATION ? "" : place.name);
+  const name = town ?? townOf(place);
   const message = alertRequest(name.trim() || "your town", limit);
   const ready = number && name.trim().length > 1;
   return (

@@ -1,16 +1,19 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import shapes from "@/data/ng-state-shapes.json";
-import type { StateHeatDay } from "@/lib/heat-report";
 import { type Place, placeLabel } from "@/lib/default-place";
+import { riskLevel } from "@/lib/heat";
+import type { HeatReport, StateHeat, StateHeatDay } from "@/lib/heat-report";
+import { GROUP_NAMES, groupOf, type MapPlace, type PlaceGroup } from "@/lib/place-groups";
 import { useHeat } from "./heat-provider";
-import { ago, KIND_LABELS, REPORT_LABELS } from "./labels";
+import { ago, directions, GROUP_LABELS, placeDetail, REPORT_LABELS } from "./labels";
+import { LEVELS } from "./levels";
 import { PlacePicker } from "./place-picker";
 import { useNearby } from "./use-nearby";
 
-const StreetMap = dynamic(() => import("./street-map"), { ssr: false, loading: () => <div className="h-[420px] rounded-[28px] bg-[#eef1ff]" /> });
+const StreetMap = dynamic(() => import("./street-map"), { ssr: false, loading: () => <div className="h-[min(620px,72dvh)] rounded-[28px] bg-[#eef1ff]" /> });
 
 const BANDS = [
   { from: 3, color: "var(--danger)", label: "3° hotter or more" },
@@ -20,34 +23,107 @@ const BANDS = [
 ];
 const colorOf = (gap: number) => BANDS.find((b) => gap >= b.from)!.color;
 const nameOf = (state: string) => (state.startsWith("Federal") ? "Abuja (FCT)" : state);
-const directions = (p: Place) => `https://www.openstreetmap.org/directions?to=${p.lat}%2C${p.lon}`;
+
+/** The capital's week, and the state's towns and local areas. */
+function StateDetail({ state, onPlace }: { state: StateHeat; onPlace: (place: Place) => void }) {
+  const { groups } = useHeat();
+  const [week, setWeek] = useState<HeatReport["days"] | null>(null);
+  const [areas, setAreas] = useState<Place[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    const request = new AbortController();
+    const get = (url: string) => fetch(url, { signal: request.signal }).then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))));
+    const fail = () => { if (!request.signal.aborted) setFailed(true); };
+    get(`/api/heat?lat=${state.lat}&lon=${state.lon}`).then((report: HeatReport) => setWeek(report.days), fail);
+    get(`/api/areas?state=${encodeURIComponent(state.state)}`).then((json: { areas: Place[] }) => setAreas(json.areas), fail);
+    return () => request.abort();
+  }, [state.state, state.lat, state.lon]);
+  const name = nameOf(state.state);
+  return (
+    <section className="on-dark mt-16 bg-blue text-white" aria-label={name}>
+      <div className="wrap flex flex-wrap gap-x-20 gap-y-12 py-16">
+        <div className="min-w-0 flex-[1_1_440px]">
+          <h2>The week in {state.city}</h2>
+          {week && (
+            <ul className="enter mt-7 grid grid-cols-4 sm:grid-cols-7 gap-x-3 gap-y-6">
+              {week.map((day) => (
+                <li key={day.date}>
+                  <strong className="font-semibold">{new Date(`${day.date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })}</strong>
+                  <div className="display my-1.5 text-[44px] leading-none tracking-[-0.03em]">{Math.round(day.feelsLikeHigh)}°</div>
+                  <span className="block text-[14px] leading-snug">{LEVELS[riskLevel(day.feelsLikeHigh, groups)].label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p role="status" className="mt-6 text-[15px]">{week ? "Numbers show how hot it will feel at the hottest time." : failed ? "The week did not load. Check your connection and choose the state again." : "Checking the week…"}</p>
+        </div>
+        <div className="min-w-0 flex-[1_1_380px]">
+          <h2>{state.state === "Lagos" ? "Areas in Lagos" : `Towns and areas in ${name}`}</h2>
+          <div className="mt-7 flex max-h-[320px] flex-wrap gap-2.5 overflow-y-auto p-1">
+            {(all ? areas?.toSorted((a, b) => a.name.localeCompare(b.name)) : areas?.slice(0, 14))?.map((a) => (
+              <button key={a.name} type="button" className="chip border-white hover:bg-white hover:text-blue" onClick={() => onPlace({ ...a, name: a.name === state.state ? a.name : `${a.name}, ${state.state}` })}>{a.name}</button>
+            ))}
+          </div>
+          {areas && areas.length > 14 && <button type="button" aria-expanded={all} className="mt-5 min-h-11 underline underline-offset-4" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${areas.length}`}</button>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+type Shown = PlaceGroup | "reports";
+const NONE: never[] = [];
 
 function NearYou() {
   const { place } = useHeat();
-  const { nearby, failed, reload } = useNearby(place.lat, place.lon);
+  const [moved, setMoved] = useState<{ lat: number; lon: number } | null>(null); // "Search this area"
+  const at = moved ?? place;
+  const { nearby, failed, reload } = useNearby(at.lat, at.lon);
+  const [last, setLast] = useState(nearby); // keeps the map on screen while the next area loads
+  if (nearby && nearby !== last) setLast(nearby);
+  const [shown, setShown] = useState<Shown[]>(["cool", "reports"]);
+  const [focus, setFocus] = useState<MapPlace | null>(null);
+  const [all, setAll] = useState(false);
+  const places = useMemo(() => last?.places.filter((p) => shown.includes(groupOf(p.kind))) ?? NONE, [last, shown]);
+  const reports = (shown.includes("reports") && last?.reports) || NONE;
+  const toggle = (group: Shown) => { setFocus(null); setAll(false); setShown((now) => (now.includes(group) ? now.filter((g) => g !== group) : [...now, group])); };
+  const where = moved ? (nearby?.area ?? "this part of the map") : placeLabel(place);
+  const filters: { id: Shown; label: string; color: string }[] = [...GROUP_NAMES.map((id) => ({ id, ...GROUP_LABELS[id] })), { id: "reports", label: "Reports", color: "#d0021b" }];
   return (
     <section id="near" className="wrap scroll-mt-6 py-20">
-      <h2>Where to cool down</h2>
-      <div className="mt-3 mb-7"><PlacePicker /></div>
-      {failed && <p>Places did not load. <button type="button" className="underline" onClick={reload}>Try again</button></p>}
-      {!nearby && !failed && <p>Looking for places near {placeLabel(place)}…</p>}
-      {nearby && (
+      <h2>What is nearby</h2>
+      <div className="mt-3"><PlacePicker /></div>
+      <div role="group" aria-label="Show on the map" className="mt-6 mb-7 flex flex-wrap gap-2.5">
+        {filters.map(({ id, label, color }) => (
+          <button key={id} type="button" aria-pressed={shown.includes(id)} onClick={() => toggle(id)} className={`chip flex items-center gap-2.5 ${shown.includes(id) ? "border-blue bg-blue text-white" : ""}`}>
+            <i aria-hidden className="size-3.5 rounded-full border-2" style={{ background: color, borderColor: shown.includes(id) ? "#fff" : color === "#ffffff" ? "#1433d6" : color }} />{label}
+          </button>
+        ))}
+      </div>
+      {failed && <p className="mb-5">Places did not load. <button type="button" className="underline" onClick={reload}>Try again</button></p>}
+      {!last && !failed && <p>Looking for places near {where}…</p>}
+      {last && (
         <div className="flex flex-wrap gap-x-14 gap-y-9">
-          <div className="min-w-0 flex-[999_1_480px]"><StreetMap lat={place.lat} lon={place.lon} nearby={nearby} /></div>
-          <div className="min-w-0 flex-[1_1_300px]">
-            {nearby.coolPlaces.length === 0 && <p>OpenStreetMap has no parks, libraries, malls or water points listed within 15 km. Look for deep shade or a building with moving air.</p>}
-            <ul>
-              {nearby.coolPlaces.slice(0, 6).map((p) => (
+          <div className="min-w-0 flex-[999_1_480px]"><StreetMap lat={at.lat} lon={at.lon} places={places} reports={reports} focus={focus} onSearch={(next) => { setFocus(null); setAll(false); setMoved(next); }} /></div>
+          <div className="min-w-0 flex-[1_1_320px]">
+            <h3 className="display text-[28px] font-semibold" aria-live="polite">{nearby ? `Near ${where}` : "Looking…"}</h3>
+            {moved && <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => { setFocus(null); setMoved(null); }}>Back to {placeLabel(place)}</button>}
+            {shown.length === 0 && <p className="mt-3">Choose what to show above.</p>}
+            {GROUP_NAMES.filter((g) => shown.includes(g) && !places.some((p) => groupOf(p.kind) === g)).map((g) => <p key={g} className="mt-3">{GROUP_LABELS[g].none}</p>)}
+            <ul className="mt-2 max-h-[440px] overflow-y-auto p-1">
+              {reports.slice(0, 3).map((r) => (
+                <li key={r.id} className="border-b border-black py-3"><strong className="font-semibold text-danger">{REPORT_LABELS[r.category]}</strong><br />{r.note} <span className="text-[15px]">{ago(r.createdAt)}</span></li>
+              ))}
+              {places.slice(0, all ? undefined : 8).map((p) => (
                 <li key={`${p.lat}${p.lon}${p.name}`} className="flex items-baseline justify-between gap-4 border-b border-black py-3">
-                  <span><strong className="font-semibold">{p.name}</strong><br />{KIND_LABELS[p.kind]}, {p.km} km</span>
+                  <button type="button" className="min-w-0 text-left" onClick={() => setFocus(p)}><strong className="font-semibold break-words hover:underline">{p.name}</strong><br />{placeDetail(p)}<span className="sr-only">. Show on the map</span></button>
                   <a className="underline" href={directions(p)} target="_blank" rel="noreferrer">Directions<span className="sr-only"> to {p.name}</span></a>
                 </li>
               ))}
-              {nearby.reports?.slice(0, 3).map((r) => (
-                <li key={r.id} className="border-b border-black py-3"><strong className="font-semibold text-danger">{REPORT_LABELS[r.category]}</strong><br />{r.note} <span className="text-[15px]">{ago(r.createdAt)}</span></li>
-              ))}
             </ul>
-            <p className="mt-4 text-[15px]">Opening hours are not listed, so check before you travel.</p>
+            {places.length > 8 && !all && <button type="button" className="mt-3 min-h-11 underline underline-offset-4" onClick={() => setAll(true)}>Show all {places.length}</button>}
+            <p className="mt-4 text-[15px]">Places come from OpenStreetMap volunteers. Opening hours are not listed, so check before you travel.</p>
           </div>
         </div>
       )}
@@ -70,7 +146,9 @@ export function MapView({ initial }: { initial: StateHeatDay }) {
   // Only after a failed refresh can the readings be from another day, and then they say so.
   const isToday = !checked || date === new Date().toLocaleDateString("sv-SE", { timeZone: "Africa/Lagos" });
   const when = isToday ? "Today's high" : `The high on ${new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}`;
-  const { setPlace } = useHeat();
+  const { place, setPlace } = useHeat();
+  const placeKey = `${place.lat},${place.lon}`; // a new place starts the street map again
+  const goTo = (next: Place) => { setPlace(next); document.getElementById("near")?.scrollIntoView(); };
   const [picked, setPicked] = useState("Lagos");
   const list = useRef<HTMLDivElement>(null);
   const chosen = states.find((s) => s.state === picked) ?? states[0];
@@ -82,7 +160,7 @@ export function MapView({ initial }: { initial: StateHeatDay }) {
   }, [picked]);
 
   if (!chosen) {
-    return <><section className="wrap pt-10"><h1>The map did not load</h1><p className="mt-6">State readings are not available right now. Places to cool down are below.</p></section><NearYou /></>;
+    return <><section className="wrap pt-10"><h1>The map did not load</h1><p className="mt-6">State readings are not available right now. Places near you are below.</p></section><NearYou key={placeKey} /></>;
   }
   // The chosen state is drawn last so that its outline sits on top of its neighbours.
   const drawn = [...states.filter((s) => s !== chosen), chosen];
@@ -108,7 +186,7 @@ export function MapView({ initial }: { initial: StateHeatDay }) {
             <div className="huge my-4 text-[124px]" style={{ color: chosen.anomaly >= 3 ? "var(--danger)" : "var(--blue)" }}>{Math.round(chosen.high)}°</div>
             <p>{when} in {chosen.city}, {gap}° {chosen.anomaly >= 0 ? "above" : "below"} normal.</p>
           </div>
-          <a href="#near" className="button button-main mt-5" onClick={() => setPlace({ name: `${chosen.city}, ${nameOf(chosen.state)}`, lat: chosen.lat, lon: chosen.lon })}>See places in {chosen.city}</a>
+          <button type="button" className="button button-main mt-5" onClick={() => goTo({ name: `${chosen.city}, ${nameOf(chosen.state)}`, lat: chosen.lat, lon: chosen.lon })}>See places in {chosen.city}</button>
           <div ref={list} className="relative mt-7 grid max-h-[340px] grid-cols-2 gap-x-4 gap-y-0.5 overflow-y-auto p-1.5">
             {states.map((s) => (
               <button key={s.state} type="button" aria-pressed={s === chosen} onClick={() => setPicked(s.state)}
@@ -117,7 +195,8 @@ export function MapView({ initial }: { initial: StateHeatDay }) {
           </div>
         </div>
       </section>
-      <NearYou />
+      <StateDetail key={chosen.state} state={chosen} onPlace={goTo} />
+      <NearYou key={placeKey} />
     </div>
   );
 }

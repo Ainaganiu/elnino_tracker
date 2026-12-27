@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import type { CoolPlace } from "@/lib/places";
+import type { MapPlace } from "@/lib/place-groups";
 import type { Report } from "@/lib/report-input";
 
-export interface Nearby { coolPlaces: CoolPlace[]; reports: Report[] | null }
+export interface Nearby { area: string | null; places: MapPlace[]; reports: Report[] | null }
 
-/** Cool places and reports around a point. `failed` is true when neither could be loaded. */
+/** Places and reports around a point. `failed` is true when neither could be loaded. */
 export function useNearby(lat: number, lon: number) {
   const [state, setState] = useState<{ key: string; nearby: Nearby | null } | null>(null);
   const [version, setVersion] = useState(0);

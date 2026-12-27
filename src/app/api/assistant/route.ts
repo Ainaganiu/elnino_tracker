@@ -4,9 +4,10 @@ import { generateText, isStepCount, tool } from "ai";
 import { z } from "zod";
 import { ALERT_MAX, ALERT_MIN } from "@/lib/alert-request";
 import { type AssistantAnswer, assistantInput, EMERGENCY_ANSWER, isEmergency, isUnsafeAnswer } from "@/lib/assistant";
-import { MY_LOCATION, placeLabel } from "@/lib/default-place";
+import { placeLabel, townOf } from "@/lib/default-place";
 import { clock, coolestWindow, dayHeadline } from "@/lib/heat";
-import { coolPlacesNear, type Place } from "@/lib/places";
+import { GROUP_NAMES, groupOf } from "@/lib/place-groups";
+import { type Place, placesNear } from "@/lib/places";
 import { heatForVisitor, searchForVisitor } from "@/lib/server/allowance";
 import { takeQuota, visitorKey } from "@/lib/server/db";
 import { problem } from "@/lib/server/http";
@@ -60,17 +61,17 @@ async function askModel(request: Request, question: string, place: Place, modelI
           return where ? heatFacts(request, where) : { error: "Town not found" };
         },
       }),
-      findCoolPlaces: tool({
-        description: "The nearest parks, libraries, malls and water points to the person's place, from OpenStreetMap. Opening hours are not known.",
-        inputSchema: z.object({}),
-        execute: async () => coolPlacesNear(place.lat, place.lon, 15, 6).map(({ name, kind, km }) => ({ name, kind, km })),
+      findPlaces: tool({
+        description: "The nearest places to the person, from OpenStreetMap: cool (parks, libraries, malls, water), eat (restaurants, cafes), medical (hospitals, clinics, pharmacies) or market. Opening hours are not known, and air conditioning only where it says so.",
+        inputSchema: z.object({ need: z.enum(GROUP_NAMES).default("cool") }),
+        execute: async ({ need }) => placesNear(place.lat, place.lon).filter((p) => groupOf(p.kind) === need).slice(0, 6).map(({ name, kind, km, ac }) => ({ name, kind, km, airConditioned: ac })),
       }),
       proposeAlert: tool({
         description: "Prepares a WhatsApp heat alert for the person to confirm. Saves nothing.",
         inputSchema: z.object({ town: z.string().max(80).optional(), feelsLike: z.number().int().min(ALERT_MIN).max(ALERT_MAX).default(39) }),
         execute: async ({ town, feelsLike }) => {
-          if (!town && place.name === MY_LOCATION) return { error: "Ask which town the alert is for." };
-          alert = { place: town ?? place.name, threshold: feelsLike };
+          if (!town && !townOf(place)) return { error: "Ask which town the alert is for." };
+          alert = { place: town ?? townOf(place), threshold: feelsLike };
           return { prepared: alert, note: "Ask the person to confirm below." };
         },
       }),

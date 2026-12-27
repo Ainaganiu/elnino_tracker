@@ -1,7 +1,7 @@
 import "server-only";
 import { NIGERIAN_PLACES } from "../climate";
 import { getHeatReport, type HeatReport } from "../heat-report";
-import { cleanSearch, type Place, searchPlaces } from "../places";
+import { cleanSearch, type Place, searchLocal, searchPlaces } from "../places";
 import { isNearNigeria } from "../visitor";
 import { check, db, takeQuota, visitorKey } from "./db";
 
@@ -54,6 +54,8 @@ export async function heatForVisitor(request: Request, lat: number, lon: number)
 export async function searchForVisitor(request: Request, text: string, limit?: number): Promise<Place[]> {
   const query = cleanSearch(text);
   if (query.length < 2) return [];
+  const known = searchLocal(query, limit);
+  if (known) return known; // costs nothing, so it is never limited
   const allowed = await allow(request, `find:${query}`, SEARCHES).catch(() => true);
   if (!allowed) throw new AllowanceError();
   return searchPlaces(query, limit);
