@@ -1,0 +1,19 @@
+name: Evening heat alerts
+on:
+  schedule: [{ cron: "7 17 * * *" }] # 6:07 pm in Lagos. Also keeps the free database from pausing.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  send:
+    if: vars.APP_URL != ''
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Ask the app to send tomorrow's alerts
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          APP_SECRET: ${{ secrets.APP_SECRET }}
+        run: >-
+          curl --fail-with-body --silent --show-error --max-time 300 -X POST -H "Authorization: Bearer $APP_SECRET" "$APP_URL/api/cron/alerts"

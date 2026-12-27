@@ -1,0 +1,87 @@
+export type RiskLevel = "low" | "moderate" | "high" | "extreme";
+export const HEALTH_GROUPS = ["outdoor_worker", "older_adult", "pregnant", "athlete", "parent"] as const;
+export type HealthGroup = (typeof HEALTH_GROUPS)[number];
+
+/** Lower bound of each level, in feels-like °C. Rounded from the US NWS heat index bands. */
+const HIGH_FROM = 39;
+const MODERATE_FROM = 32;
+const EXTREME_FROM = 46;
+
+/** People in a vulnerable group are warned this many °C earlier. */
+const VULNERABLE_MARGIN = 2;
+
+/** Uses the rounded temperature, so two readings shown as the same number never carry different warnings. */
+export function riskLevel(feelsLike: number, groups: readonly HealthGroup[] = []): RiskLevel {
+  const effective = Math.round(feelsLike) + (groups.length > 0 ? VULNERABLE_MARGIN : 0);
+  if (effective >= EXTREME_FROM) return "extreme";
+  if (effective >= HIGH_FROM) return "high";
+  if (effective >= MODERATE_FROM) return "moderate";
+  return "low";
+}
+
+export type OutdoorAdvice = "safe" | "caution" | "avoid";
+
+export function outdoorAdvice(level: RiskLevel): OutdoorAdvice {
+  if (level === "low") return "safe";
+  return level === "moderate" ? "caution" : "avoid";
+}
+
+export interface HourReading { time: string; feelsLike: number }
+export interface OutdoorWindow { start: string; end: string; advice: OutdoorAdvice; peakFeelsLike: number }
+
+/** Joins neighbouring hours that carry the same advice. `end` is the last hour included. */
+export function outdoorWindows(hours: readonly HourReading[], groups: readonly HealthGroup[] = []): OutdoorWindow[] {
+  const windows: OutdoorWindow[] = [];
+  for (const { time, feelsLike } of hours) {
+    const advice = outdoorAdvice(riskLevel(feelsLike, groups));
+    const last = windows.at(-1);
+    if (last?.advice === advice) {
+      last.end = time;
+      last.peakFeelsLike = Math.max(last.peakFeelsLike, feelsLike);
+    } else {
+      windows.push({ start: time, end: time, advice, peakFeelsLike: feelsLike });
+    }
+  }
+  return windows;
+}
+
+/** The coolest run of `length` consecutive hours, or null when there are too few hours. */
+export function coolestWindow(hours: readonly HourReading[], length = 2): { start: string; end: string; peakFeelsLike: number } | null {
+  let best: { start: string; end: string; peakFeelsLike: number } | null = null;
+  for (let i = 0; i + length <= hours.length; i++) {
+    const run = hours.slice(i, i + length);
+    const peakFeelsLike = Math.max(...run.map((h) => h.feelsLike));
+    if (!best || peakFeelsLike < best.peakFeelsLike) best = { start: run[0].time, end: run[length - 1].time, peakFeelsLike };
+  }
+  return best;
+}
+
+/** Degrees above (or below) the 1991-2020 average high for that calendar month. `monthlyNormals` starts at January. */
+export function anomaly(dailyHigh: number, isoDate: string, monthlyNormals: readonly number[]): number {
+  const month = Number(isoDate.slice(5, 7)) - 1;
+  const normal = monthlyNormals[month];
+  if (normal === undefined) throw new RangeError(`No normal for ${isoDate}`);
+  return Math.round((dailyHigh - normal) * 10) / 10;
+}
+
+export function clock(hour: number): string {
+  const h = hour % 24;
+  if (h === 0) return "midnight";
+  if (h === 12) return "noon";
+  return `${h % 12} ${h < 12 ? "am" : "pm"}`;
+}
+
+const SEVERITY: readonly RiskLevel[] = ["low", "moderate", "high", "extreme"];
+
+/** One plain sentence for the day. `hours` holds the 24 readings from midnight; `now` is the current hour. */
+export function dayHeadline(hours: readonly HourReading[], now: number, groups: readonly HealthGroup[] = []): string {
+  const levels = hours.map((h) => SEVERITY.indexOf(riskLevel(h.feelsLike, groups)));
+  const worst = Math.max(...levels);
+  const until = levels.lastIndexOf(worst) + 1;
+  if (worst === 0) return "Fine to be outside all day";
+  if (now >= until) return "The worst of today's heat has passed";
+  const from = levels.indexOf(worst);
+  const span = from === 0 && until === 24 ? "all day" : `from ${clock(from)} to ${clock(until)}`;
+  if (worst === 1) return `Take it slow ${span}`;
+  return worst === 2 ? `Stay out of the sun ${span}` : `Extreme heat: stay indoors ${span}`;
+}

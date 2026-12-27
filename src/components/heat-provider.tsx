@@ -1,0 +1,59 @@
+"use client";
+
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { z } from "zod";
+import { HEALTH_GROUPS, type HealthGroup } from "@/lib/heat";
+import type { HeatReport } from "@/lib/heat-report";
+import { DEFAULT_PLACE, type Place } from "@/lib/default-place";
+import { stored } from "./stored";
+
+const placeStore = stored<Place>("place", z.object({ name: z.string(), lat: z.number(), lon: z.number() }), DEFAULT_PLACE);
+const groupStore = stored<HealthGroup[]>("groups", z.array(z.enum(HEALTH_GROUPS)), []);
+
+interface HeatContext {
+  place: Place;
+  setPlace: (place: Place) => void;
+  groups: HealthGroup[];
+  toggleGroup: (group: HealthGroup) => void;
+  report: HeatReport | null;
+  failed: boolean;
+}
+const Context = createContext<HeatContext | null>(null);
+
+export function useHeat(): HeatContext {
+  const value = useContext(Context);
+  if (!value) throw new Error("useHeat needs HeatProvider");
+  return value;
+}
+
+const STILL_USEFUL = 2 * 3600 * 1000;
+const keyOf = (place: Place) => `${place.lat},${place.lon}`;
+
+export function HeatProvider({ initial, children }: { initial: HeatReport | null; children: ReactNode }) {
+  const place = placeStore.use();
+  const groups = groupStore.use();
+  const [loaded, setLoaded] = useState<{ key: string; report: HeatReport | null }>({ key: keyOf(DEFAULT_PLACE), report: initial });
+  const { lat, lon } = place;
+  const key = keyOf(place);
+
+  useEffect(() => {
+    const request = new AbortController();
+    fetch(`/api/heat?lat=${lat}&lon=${lon}`, { signal: request.signal })
+      .then((res) => (res.ok ? (res.json() as Promise<HeatReport>) : Promise.reject(new Error(String(res.status)))))
+      .then((report) => setLoaded({ key: `${lat},${lon}`, report }))
+      .catch(() => {
+        // Keep what is on screen if it is recent and for this place; otherwise say that loading failed.
+        if (!request.signal.aborted) setLoaded((now) => (now.key === `${lat},${lon}` && now.report && Date.now() - now.report.asOf < STILL_USEFUL ? now : { key: `${lat},${lon}`, report: null }));
+      });
+    return () => request.abort();
+  }, [lat, lon]);
+
+  const current = loaded.key === key;
+  const toggleGroup = (group: HealthGroup) =>
+    groupStore.set(groups.includes(group) ? groups.filter((g) => g !== group) : [...groups, group]);
+  return (
+    <Context value={{ place, setPlace: placeStore.set, groups, toggleGroup, report: current ? loaded.report : null, failed: current && !loaded.report }}>
+      {children}
+    </Context>
+  );
+}
