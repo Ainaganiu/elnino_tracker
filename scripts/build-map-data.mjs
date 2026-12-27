@@ -34,9 +34,12 @@ await writeFile(new URL("../src/data/ng-state-shapes.json", import.meta.url), `$
 
 const KINDS = { park: "park", library: "library", mall: "mall", drinking_water: "water", water_point: "water" };
 const NAMES = { park: "Park", library: "Library", mall: "Shopping mall", water: "Water point" };
-const places = JSON.parse(await readFile(osmFile, "utf8")).elements.map(({ tags, lat, lon, center }) => {
+// Businesses and mapping notes that are tagged as public water points or malls.
+const NOT_PUBLIC = /table water|factory|\(picture\)|chemical|raw water|old water tank|reservoir|dam storage|unknown|medical|doors|boutique|electronics|bussiness/i;
+const CLOSED = new Set(["private", "no", "permit", "students", "customers"]);
+const places = JSON.parse(await readFile(osmFile, "utf8")).elements.filter(({ tags }) => !CLOSED.has(tags.access)).map(({ tags, lat, lon, center }) => {
   const kind = KINDS[tags.leisure ?? tags.shop ?? tags.amenity] ?? KINDS[tags.amenity];
   return { kind, name: tags.name ?? NAMES[kind], lat: +(lat ?? center.lat).toFixed(4), lon: +(lon ?? center.lon).toFixed(4) };
-}).filter((p) => p.kind);
+}).filter((p) => p.kind && !(["water", "mall"].includes(p.kind) && NOT_PUBLIC.test(p.name)));
 await writeFile(new URL("../src/data/ng-cool-places.json", import.meta.url), `[\n${places.map((p) => JSON.stringify(p)).join(",\n")}\n]\n`);
 console.info(`${Object.keys(paths).length} states, ${places.length} places`);

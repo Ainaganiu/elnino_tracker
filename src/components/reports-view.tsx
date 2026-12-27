@@ -8,6 +8,8 @@ import { ago, REPORT_LABELS } from "./labels";
 import { PlacePicker } from "./place-picker";
 import { useNearby } from "./use-nearby";
 
+const IDLE = { state: "idle", text: "" } as const;
+
 export function ReportsView() {
   const { place } = useHeat();
   const { nearby, failed, reload } = useNearby(place.lat, place.lon);
@@ -15,7 +17,10 @@ export function ReportsView() {
   const [confirmed, setConfirmed] = useState(false);
   const [note, setNote] = useState("");
   const chosen = place.name !== DEFAULT_PLACE.name || confirmed;
-  const [status, setStatus] = useState<{ state: "idle" | "sending" | "done" | "error"; text: string }>({ state: "idle", text: "" });
+  const [last, setLast] = useState<{ state: "idle" | "sending" | "done" | "error"; text: string; place: string }>({ ...IDLE, place: "" });
+  // A result belongs to the place it was posted for, so choosing another place frees the button.
+  const status = last.place === place.name ? last : IDLE;
+  const setStatus = (next: Omit<typeof last, "place">) => setLast({ ...next, place: place.name });
 
   async function post(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

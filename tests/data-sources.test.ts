@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { distanceKm, monthlyNormals, nearestPlace, NIGERIAN_PLACES, parseOni } from "../src/lib/climate.ts";
-import { localTime, readingsAt } from "../src/lib/heat-report.ts";
-import { parseOpenMeteo, parseWeatherApi } from "../src/lib/weather.ts";
+import { applyShift, distanceKm, monthlyNormals, nearestPlace, NIGERIAN_PLACES, parseOni } from "../src/lib/climate.ts";
+import { readingsAt } from "../src/lib/heat-report.ts";
+import { searchPlaces } from "../src/lib/places.ts";
+import { forecastAge, localTime, parseOpenMeteo, parseWeatherApi } from "../src/lib/weather.ts";
 
 test("Open-Meteo answers are mapped, and malformed ones rejected", () => {
   const json = {
@@ -38,9 +39,28 @@ test("an old cached forecast still gives today and the current hour", () => {
   const report = readingsAt(forecast, new Date("2026-12-26T23:30:00Z")); // 00:30 on the 27th in Lagos
   assert.deepEqual(report.now, { date: "2026-12-27", hour: 0, feelsLike: 100 });
   assert.equal(report.hours.length, 24);
+  assert.equal(forecastAge(forecast, new Date("2026-12-26T23:30:00Z")), 4 * 3600 * 1000);
   assert.deepEqual(report.days.map((d) => d.date), dates.slice(1));
   assert.throws(() => readingsAt(forecast, new Date("2026-12-30T12:00:00Z")), /no readings/);
   assert.deepEqual(localTime("Asia/Tokyo", new Date("2026-12-26T23:30:00Z")), { date: "2026-12-27", hour: 8 });
+});
+test("asking for one town never returns another first", async (t) => {
+  const result = (name: string, admin1: string, country_code = "NG", country = "Nigeria") => ({ name, admin1, country, country_code, latitude: 5, longitude: 7 });
+  const answers: Record<string, object[]> = {
+    aba: [result("Abadan", "Khuzestan", "IR", "Iran"), result("Aba", "Abia State")], oyo: [result("Oyo", "Oyo State")],
+    kano: [result("Kano", "Kagera", "TZ", "Tanzania")], ikeja: [result("Ikeja", "Lagos")], aberdeen: [result("Aberdeen", "South Dakota", "US", "United States"), result("Aberdeen", "Scotland", "GB", "United Kingdom")],
+  };
+  t.mock.method(globalThis, "fetch", async (url: string) => Response.json({ results: answers[new URL(url).searchParams.get("name")!] }));
+  const first = async (text: string) => (await searchPlaces(text, 1))[0].name;
+  assert.equal(await first("Aba"), "Aba, Abia");
+  assert.equal(await first("Oyo"), "Oyo");
+  assert.equal(await first("Kano"), "Kano");
+  assert.equal(await first("Ikeja, Lagos"), "Ikeja, Lagos");
+  assert.equal(await first("Aberdeen, United Kingdom"), "Aberdeen, United Kingdom");
+  assert.ok((await searchPlaces("Aba")).some((p) => p.name === "Abakaliki, Ebonyi"), "still offered as a suggestion");
+});
+test("places far from a capital get the same source correction", () => {
+  assert.deepEqual(applyShift([30, 31.5], [29, 30], [31, 29.5]), [32, 31]);
 });
 test("NOAA's last row gives the current status", () => {
   assert.deepEqual(parseOni("SEAS YR TOTAL ANOM\n ASO 2026  29.28   2.51\n SON 2026  29.44   2.73\n"),

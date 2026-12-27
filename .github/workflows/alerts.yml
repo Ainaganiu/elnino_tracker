@@ -11,9 +11,11 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      # Tries again every 10 minutes if anyone was missed. The app messages each person at most once a day.
       - name: Ask the app to send tomorrow's alerts
         env:
           APP_URL: ${{ vars.APP_URL }}
           APP_SECRET: ${{ secrets.APP_SECRET }}
         run: >-
-          curl --fail-with-body --silent --show-error --max-time 300 -X POST -H "Authorization: Bearer $APP_SECRET" "$APP_URL/api/cron/alerts"
+          curl --fail-with-body --silent --show-error --max-time 300
+          --retry 4 --retry-delay 600 --retry-all-errors -X POST -H "Authorization: Bearer $APP_SECRET" "$APP_URL/api/cron/alerts"

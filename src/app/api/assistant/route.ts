@@ -2,6 +2,7 @@ import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { generateText, isStepCount, tool } from "ai";
 import { z } from "zod";
+import { ALERT_MAX, ALERT_MIN } from "@/lib/alert-request";
 import { type AssistantAnswer, assistantInput, EMERGENCY_ANSWER, isEmergency, isUnsafeAnswer } from "@/lib/assistant";
 import { MY_LOCATION, placeLabel } from "@/lib/default-place";
 import { clock, coolestWindow, dayHeadline } from "@/lib/heat";
@@ -66,7 +67,7 @@ async function askModel(question: string, place: Place, modelId: string): Promis
       }),
       proposeAlert: tool({
         description: "Prepares a WhatsApp heat alert for the person to confirm. Saves nothing.",
-        inputSchema: z.object({ town: z.string().max(80).optional(), feelsLike: z.number().int().min(30).max(55).default(39) }),
+        inputSchema: z.object({ town: z.string().max(80).optional(), feelsLike: z.number().int().min(ALERT_MIN).max(ALERT_MAX).default(39) }),
         execute: async ({ town, feelsLike }) => {
           if (!town && place.name === MY_LOCATION) return { error: "Ask which town the alert is for." };
           alert = { place: town ?? place.name, threshold: feelsLike };

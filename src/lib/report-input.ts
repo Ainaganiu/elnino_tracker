@@ -4,11 +4,15 @@ export const REPORT_CATEGORIES = ["power_outage", "water_shortage", "extreme_hea
 export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
 export interface Report { id: string; category: ReportCategory; note: string; lat: number; lon: number; createdAt: string }
 
-/** Notes are public, so links and anything that looks like a phone number are taken out. */
+const LINK = /(?:https?:\/\/|www\.)\S+|\S+@\S+\.\S+|\b(?:[a-z0-9-]+\.)+(?:com|ng|net|org|info|io|co|me|link|xyz|app|site|online|shop|biz|ly|gl)\b(?:\/\S*)?/gi;
+const LONG_NUMBER = /[+(]{0,2}\d(?:[\s().\/-]{0,4}\d){6,}/g;
+const DATE = /^(?:\d{1,2}([-/.])\d{1,2}\1\d{2,4}|\d{4}([-/.])\d{1,2}\2\d{1,2})$/;
+
+/** Notes are public, so links, addresses and anything that looks like a phone number are taken out. Dates stay. */
 export function cleanNote(note: string): string {
   return note
-    .replace(/(?:https?:\/\/|www\.)\S+/gi, "[link removed]")
-    .replace(/\+?\d(?:[\s().-]?\d){6,}/g, "[number removed]")
+    .replace(LINK, "[link removed]")
+    .replace(LONG_NUMBER, (number) => (DATE.test(number) ? number : "[number removed]"))
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 200);
