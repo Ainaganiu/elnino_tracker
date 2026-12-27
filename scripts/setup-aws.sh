@@ -4,6 +4,7 @@
 #   bash scripts/setup-aws.sh deploy                    asks GitHub Actions to test and deploy main
 #   bash scripts/setup-aws.sh live https://your-address turns on the evening alerts and WhatsApp messages
 #   bash scripts/setup-aws.sh moderator you@example.com makes an account that can remove reports, at /team
+#   bash scripts/setup-aws.sh whatsapp                  connects the WhatsApp account linked in the AWS console
 #   bash scripts/setup-aws.sh email alerts@example.com  sends the alert emails from this address, once you confirm it
 #   bash scripts/setup-aws.sh rollback                  puts the previous version of the site back
 #   bash scripts/setup-aws.sh usage                     shows how much of the free monthly allowance is used
@@ -98,6 +99,28 @@ moderator)
   # The first password is random and never shown. The person sets their own from the page.
   openssl rand -base64 24 | tr -d '\r\n' | aws amplifygen3 backend user create --app "$APP" --env production --email "$2" --email-verified
   step "Open /team on the site, type this email and choose Set or reset password" ;;
+whatsapp)
+  accounts=$(aws socialmessaging list-linked-whatsapp-business-accounts --query "linkedAccounts[?registrationStatus=='COMPLETE'].id" --output text | tr -d '\r')
+  [[ "$accounts" == waba-* && "$accounts" != *[[:space:]]* ]] || { echo "This needs exactly one linked WhatsApp account in $AWS_REGION. Found: ${accounts:-none}"; exit 1; }
+  topic=$(output WhatsAppTopicArn 2>/dev/null) || topic=""
+  [[ "$topic" == arn:* ]] || { echo "Run prepare first: bash scripts/setup-aws.sh prepare you@example.com"; exit 1; }
+
+  step "Messages people send go to the app"
+  aws socialmessaging put-whatsapp-business-account-event-destinations --id "$accounts" --event-destinations "eventDestinationArn=$topic"
+
+  step "Alert message, for Meta to approve"
+  if aws socialmessaging list-whatsapp-message-templates --id "$accounts" --query 'templates[].templateName' --output text | tr '\t\r' '\n\n' | grep -qx heat_alert; then echo "Already sent"
+  else
+    aws socialmessaging create-whatsapp-message-template --id "$accounts" --cli-binary-format raw-in-base64-out --template-definition '{"name":"heat_alert","language":"en","category":"UTILITY","components":[{"type":"BODY","text":"Heat alert for {{1}}: tomorrow it will feel like {{2}}. {{3}} Reply STOP to end these alerts.","example":{"body_text":[["Kano","41\u00b0C","Extreme heat warning: rest in shade at midday and drink water often."]]}}]}'
+  fi
+
+  step "Phone number" # read from AWS and stored in Amplify, not shown here
+  read -r phone_id number < <(aws socialmessaging get-linked-whatsapp-business-account --id "$accounts" --query 'account.phoneNumbers[0].[phoneNumberId,phoneNumber]' --output text | tr -d '\r')
+  number=${number//[^0-9]/}
+  [[ "$phone_id" == phone-number-id-* && ${#number} -ge 7 ]] || { echo "The account has no phone number yet"; exit 1; }
+  aws amplifygen3 var set WHATSAPP_NUMBER "$number" --app "$APP" --env production >/dev/null
+  aws amplifygen3 var set WHATSAPP_PHONE_NUMBER_ID "$phone_id" --app "$APP" --env production >/dev/null
+  step "Connected. It starts with the next deploy, and evening alerts once Meta approves the message" ;;
 email)
   [[ "${2:-}" == *@*.* ]] || { echo "Add the address that alerts are sent from"; exit 1; }
   if aws sesv2 get-email-identity --email-identity "$2" >/dev/null 2>&1; then echo "Already added"
@@ -116,5 +139,5 @@ end-previews)
     aws amplifygen3 branch delete --app "$APP" --env preview --name "$name" --allow-deployed-branch --yes
   done
   step "Preview databases are gone. Labelling a pull request "preview" makes a new one" ;;
-*) sed -n '2,10p' "$0"; exit 1 ;;
+*) sed -n '2,11p' "$0"; exit 1 ;;
 esac

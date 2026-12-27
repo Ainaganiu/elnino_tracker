@@ -45,19 +45,18 @@ Open `/team` on the live site, type your email and choose "Set or reset password
 
 ## 5. Connect WhatsApp
 
-1. In the AWS console (London), open AWS End User Messaging, then Social messaging, and add a WhatsApp business account. The phone number must be able to receive a text or call, and must not be in use in the WhatsApp app.
-2. Set its event destination to the topic whose name starts with `heatwave-setup-WhatsAppTopic`.
-3. Create a **utility** template named `heat_alert`, language English (`en`), and wait for Meta to approve it:
+1. In the AWS console (London), open AWS End User Messaging, then Social messaging, and add a WhatsApp business account. The phone number must be able to receive a text or call, and must not be in use in the WhatsApp app. Visitors see this number and the account's display name, so do not use a personal one.
+2. Run this, then the deploy command:
+
+   ```bash
+   bash scripts/setup-aws.sh whatsapp
+   ```
+
+   It sends incoming messages to the app, stores the number in Amplify, and asks Meta to approve the alert message:
 
    > Heat alert for {{1}}: tomorrow it will feel like {{2}}. {{3}} Reply STOP to end these alerts.
 
-   Samples: `Kano`, `41°C`, `Extreme heat warning: rest in shade at midday and drink water often.`
-4. Set the numbers, then run the deploy command again:
-
-   ```bash
-   aws amplifygen3 var set WHATSAPP_NUMBER <number in full, digits only> --region eu-west-2 -e production
-   aws amplifygen3 var set WHATSAPP_PHONE_NUMBER_ID <phone-number-id-...> --region eu-west-2 -e production
-   ```
+3. Add a payment method for the WhatsApp account in Meta Business Suite if it asks for one. Alerts are paid messages. Check the price for Nigeria first.
 
 ## 6. Connect email
 
