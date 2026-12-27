@@ -45,10 +45,14 @@ export async function getStateHeat(): Promise<StateHeatDay> {
     latitude: NIGERIAN_PLACES.map((p) => p.lat).join(), longitude: NIGERIAN_PLACES.map((p) => p.lon).join(),
     daily: "temperature_2m_max", forecast_days: "2", timezone: "Africa/Lagos",
   });
-  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`Open-Meteo answered ${res.status}`);
-  const cities = (await res.json()) as { daily: { time: string[]; temperature_2m_max: number[] } }[];
+  const load = async (revalidate: number) => {
+    const res = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { next: { revalidate }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`Open-Meteo answered ${res.status}`);
+    return (await res.json()) as { daily: { time: string[]; temperature_2m_max: number[] } }[];
+  };
   const { date } = localTime("Africa/Lagos", new Date());
+  let cities = await load(3600);
+  if (!cities[0].daily.time.includes(date)) cities = await load(0); // the cache can hand back an entry of any age
   const states = NIGERIAN_PLACES.map(({ name, state, lat, lon, normals }, i) => {
     const high = cities[i].daily.temperature_2m_max[cities[i].daily.time.indexOf(date)];
     if (high === undefined) throw new Error(`No high for ${name} on ${date}`);

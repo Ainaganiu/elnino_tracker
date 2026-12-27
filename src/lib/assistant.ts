@@ -13,8 +13,8 @@ export const EMERGENCY_ANSWER: AssistantAnswer = {
 
 const DANGER_SIGNS = [
   /\b(?:faint|pass(?:ed|ing|es)? out|black(?:ed|ing) out|unconscious|unresponsive|collaps|confus|delirious|seizure|convuls|fits\b|heat ?stroke|sun ?stroke|vomit|throwing up|dizz)/,
-  /(?:n't|\b(?:not|cannot|cant|wont|isnt|unable to|never|no longer|stopped|barely|hardly|hard to|trouble|difficulty|struggling to))(?: \w+){0,2} (?:wak|respond|breath|sweat|mov)/,
-  /\b(?:feel(?:s|ing)?|felt) (?:(?:very|really|so) )?(?:ill|sick|unwell)/,
+  /(?:n't|\b(?:not|cannot|cant|wont|isnt|dont|doesnt|didnt|wasnt|arent|couldnt|aint|unable to|never|no longer|stopped|barely|hardly|hard to|trouble|difficulty|struggling to))(?: \w+){0,2} (?:wak|respond|breath|sweat|mov)/,
+  /(?:\b(?:feel(?:s|ing)?|felt|is|are|am|was|looks?|got|getting|fell|fallen)|'s|'m|'re) (?:(?:very|really|so|quite|seriously) )?(?:ill|sick|unwell)\b/,
 ];
 
 /** Danger signs get the fixed answer above and never reach the AI. It is better to show it too often than too rarely. */
@@ -27,8 +27,9 @@ const AMOUNT = "(?:\\d+(?:\\.\\d+)?|an?|one|two|three|four|five|six|half an?|som
 const UNSAFE = [
   new RegExp(`\\b${AMOUNT}[ -]?(?:mg|mcg|ml|milli\\w+|tablets?|pills?|capsules?|caplets?|doses?|tea ?spoons?|table ?spoons?)\\b`),
   /\b(?:paracetamol|panadol|acetaminophen|tylenol|ibuprofen|aspirin|diclofenac|emzor|antibiotics?|antimalarials?)\b/,
-  /\byou\b(?:'\w+)?(?: \w+){0,3} (?:heat ?stroke|sun ?stroke|heat exhaustion|malaria|dehydration)\b/,
-  /\byou(?:'re| are)(?: \w+)? dehydrated\b/,
+  // A diagnosis ("you may have heat stroke"), but not prevention ("avoid dehydration") or a condition ("if you have ...").
+  /(?<!\b(?:if|when|unless) )\byou(?:'ve| have|(?: may| might| could| must| probably| likely)+ (?:have|be having|be suffering from)| probably have|(?:'re| are)(?: probably| likely)? (?:having|suffering from))(?: got)?(?: a| mild| severe)* (?:heat ?stroke|sun ?stroke|heat exhaustion|malaria|dehydration)\b/,
+  /(?<!\b(?:if|when|unless) )\byou(?:'re| are)(?: probably| likely| a bit| very)? dehydrated\b/,
 ];
 
 /** Catches answers that stray into medicines, doses or diagnosis. */

@@ -92,7 +92,7 @@ export function forecastAge(forecast: Forecast, at: Date): number {
 export async function getForecast(lat: number, lon: number, maxAge = ONE_HOUR): Promise<Forecast> {
   const forecast = await loadForecast(lat, lon, maxAge);
   if (maxAge === 0 || forecastAge(forecast, new Date()) < TOO_OLD) return forecast;
-  return loadForecast(lat, lon, 0);
+  return loadForecast(lat, lon, 0).catch(() => forecast); // an older forecast for today beats none
 }
 
 /** Seven days from Open-Meteo, or up to three from WeatherAPI.com when Open-Meteo fails and a key is set. A `maxAge` of 0 skips the cache. */

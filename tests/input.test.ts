@@ -51,8 +51,8 @@ test("only genuine Amazon SNS addresses and signatures are accepted", () => {
 test("report notes lose links and phone numbers but keep ordinary numbers", () => {
   assert.equal(cleanNote("Call +234 801 234 5678 or  www.x.test/a"), "Call [number removed] or [link removed]");
   assert.equal(cleanNote("No light since 9 am, 40 degrees on 12 streets"), "No light since 9 am, 40 degrees on 12 streets");
-  for (const note of ["0803 - 123 - 4567", "0803/123/4567", "(0803) 123-4567", "evil.com/x", "a.b@mail.com", "t.me/abc"]) assert.match(cleanNote(note), /^\[(number|link) removed\]$/, note);
-  for (const note of ["No light since 27-12-2026", "Since 2026-12-27", "Out since 27/12/2026. No water", "3 days now.No water"]) assert.equal(cleanNote(note), note);
+  for (const note of ["0803 - 123 - 4567", "0803/123/4567", "(0803) 123-4567", "27/12/2026 08031234567", "0803.12.34.567", "0803-12-11-2026", "0803 12.34 567", "evil.com/x", "a.b@mail.com", "t.me/abc"]) assert.match(cleanNote(note), /^\[(number|link) removed\]$/, note);
+  for (const note of ["No light since 27-12-2026", "Since 2026-12-27", "Out since 27/12/2026. No water", "3 days now.No water", "No light since 27/12/2026 9am", "No water 9.00-11.30", "Off 27/12/2026 - 28/12/2026"]) assert.equal(cleanNote(note), note);
   assert.equal(reportInput.safeParse({ category: "power_outage", lat: 6, lon: 3, website: "spam" }).success, false);
 });
 test("cool places come back nearest first and within range", () => {

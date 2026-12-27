@@ -13,6 +13,7 @@ export function PlacePicker() {
   const [message, setMessage] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const query = text.trim();
+  const locating = useRef(0); // a position that arrives after another choice, or after closing, is ignored
 
   useEffect(() => {
     if (query.length < 2) return;
@@ -27,6 +28,7 @@ export function PlacePicker() {
   }, [query]);
 
   function choose(next: Place) {
+    locating.current++;
     setPlace(next);
     setText("");
     setFound(null);
@@ -35,10 +37,11 @@ export function PlacePicker() {
   }
   function locate() {
     if (!navigator.geolocation) return setMessage("This browser cannot share its location. Type your town.");
+    const id = ++locating.current;
     setMessage("Finding you…");
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => choose({ name: MY_LOCATION, lat: round(coords.latitude), lon: round(coords.longitude) }),
-      () => setMessage("Your location is not available. Type your town."),
+      ({ coords }) => { if (id === locating.current) choose({ name: MY_LOCATION, lat: round(coords.latitude), lon: round(coords.longitude) }); },
+      () => { if (id === locating.current) setMessage("Your location is not available. Type your town."); },
       { maximumAge: 600_000, timeout: 10_000 },
     );
   }
@@ -48,7 +51,7 @@ export function PlacePicker() {
       <button type="button" className="tab" onClick={() => dialog.current?.showModal()} aria-haspopup="dialog">
         {place.name}<span className="ml-2 font-normal underline underline-offset-4">Change</span>
       </button>
-      <dialog ref={dialog} aria-labelledby="place-title" className="m-auto w-[min(480px,calc(100%-32px))] rounded-[28px] bg-white p-8 backdrop:bg-black/60 open:animate-[enter_.35s]">
+      <dialog ref={dialog} onClose={() => { locating.current++; setMessage(""); }} aria-labelledby="place-title" className="m-auto w-[min(480px,calc(100%-32px))] rounded-[28px] bg-white p-8 backdrop:bg-black/60 open:animate-[enter_.35s]">
         <h2 id="place-title">Where are you?</h2>
         <label className="mt-6 block font-semibold">Town
           <input autoFocus className="field" value={text} onChange={(e) => setText(e.target.value)} placeholder="Kano" autoComplete="off" maxLength={80} />
