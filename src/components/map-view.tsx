@@ -8,7 +8,7 @@ import { riskLevel } from "@/lib/heat";
 import type { HeatReport, StateHeat, StateHeatDay } from "@/lib/heat-report";
 import { GROUP_NAMES, groupOf, type MapPlace, type PlaceGroup } from "@/lib/place-groups";
 import { useHeat } from "./heat-provider";
-import { ago, directions, GROUP_LABELS, placeDetail, REPORT_LABELS } from "./labels";
+import { ago, directions, GROUP_LABELS, placeDetail, placeTip, REPORT_LABELS } from "./labels";
 import { LEVELS } from "./levels";
 import { PlacePicker } from "./place-picker";
 import { useNearby } from "./use-nearby";
@@ -82,22 +82,25 @@ function NearYou() {
   const { nearby, failed, reload } = useNearby(at.lat, at.lon);
   const [last, setLast] = useState(nearby); // keeps the map on screen while the next area loads
   if (nearby && nearby !== last) setLast(nearby);
-  const [shown, setShown] = useState<Shown[]>(["cool", "reports"]);
+  const [shown, setShown] = useState<Shown[]>(["cool", "water", "medical", "reports"]);
   const [focus, setFocus] = useState<MapPlace | null>(null);
   const [all, setAll] = useState(false);
   const places = useMemo(() => last?.places.filter((p) => shown.includes(groupOf(p.kind))) ?? NONE, [last, shown]);
   const reports = (shown.includes("reports") && last?.reports) || NONE;
   const toggle = (group: Shown) => { setFocus(null); setAll(false); setShown((now) => (now.includes(group) ? now.filter((g) => g !== group) : [...now, group])); };
   const where = moved ? (nearby?.area ?? "this part of the map") : placeLabel(place);
-  const filters: { id: Shown; label: string; color: string }[] = [...GROUP_NAMES.map((id) => ({ id, ...GROUP_LABELS[id] })), { id: "reports", label: "Reports", color: "#d0021b" }];
+  const filters: { id: Shown; label: string; icon?: string }[] = [...GROUP_NAMES.map((id) => ({ id, ...GROUP_LABELS[id] })), { id: "reports", label: "Reports" }];
   return (
     <section id="near" className="wrap scroll-mt-6 py-20">
       <h2>What is nearby</h2>
       <div className="mt-3"><PlacePicker /></div>
       <div role="group" aria-label="Show on the map" className="mt-6 mb-7 flex flex-wrap gap-2.5">
-        {filters.map(({ id, label, color }) => (
+        {filters.map(({ id, label, icon }) => (
           <button key={id} type="button" aria-pressed={shown.includes(id)} onClick={() => toggle(id)} className={`chip flex items-center gap-2.5 ${shown.includes(id) ? "border-blue bg-blue text-white" : ""}`}>
-            <i aria-hidden className="size-3.5 rounded-full border-2" style={{ background: color, borderColor: shown.includes(id) ? "#fff" : color === "#ffffff" ? "#1433d6" : color }} />{label}
+            {icon
+              ? <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="currentColor" fillRule="evenodd"><path d={icon} /></svg>
+              : <i aria-hidden className={`size-3.5 rounded-full bg-danger ${shown.includes(id) ? "ring-2 ring-white" : ""}`} />}
+            {label}
           </button>
         ))}
       </div>
@@ -117,13 +120,13 @@ function NearYou() {
               ))}
               {places.slice(0, all ? undefined : 8).map((p) => (
                 <li key={`${p.lat}${p.lon}${p.name}`} className="flex items-baseline justify-between gap-4 border-b border-black py-3">
-                  <button type="button" className="min-w-0 text-left" onClick={() => setFocus(p)}><strong className="font-semibold break-words hover:underline">{p.name}</strong><br />{placeDetail(p)}<span className="sr-only">. Show on the map</span></button>
+                  <button type="button" className="min-w-0 text-left" onClick={() => setFocus(p)}><strong className="font-semibold break-words hover:underline">{p.name}</strong><br />{placeDetail(p)}{placeTip(p) && <span className="block text-[15px]">{placeTip(p)}</span>}<span className="sr-only">. Show on the map</span></button>
                   <a className="underline" href={directions(p)} target="_blank" rel="noreferrer">Directions<span className="sr-only"> to {p.name}</span></a>
                 </li>
               ))}
             </ul>
             {places.length > 8 && !all && <button type="button" className="mt-3 min-h-11 underline underline-offset-4" onClick={() => setAll(true)}>Show all {places.length}</button>}
-            <p className="mt-4 text-[15px]">Places come from OpenStreetMap volunteers. Opening hours are not listed, so check before you travel.</p>
+            <p className="mt-4 text-[15px]">Places come from OpenStreetMap volunteers. Opening hours are not listed, and a place may have closed, so check before you travel.</p>
           </div>
         </div>
       )}

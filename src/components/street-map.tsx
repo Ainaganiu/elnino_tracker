@@ -3,9 +3,9 @@
 import { type GeoJSONSource, LngLatBounds, Map as MapLibre, NavigationControl, Popup, setWorkerUrl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import { type MapPlace, groupOf } from "@/lib/place-groups";
+import { GROUP_NAMES, groupOf, type MapPlace } from "@/lib/place-groups";
 import type { Report } from "@/lib/report-input";
-import { directions, GROUP_LABELS, placeDetail, REPORT_LABELS } from "./labels";
+import { directions, GROUP_LABELS, placeDetail, placeTip, REPORT_LABELS } from "./labels";
 
 // The build renames the worker file, so MapLibre cannot find it by its usual name.
 setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -23,11 +23,12 @@ const collection = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => (
 const point = ({ lat, lon }: Point, properties: Record<string, string>): GeoJSON.Feature => ({ type: "Feature", properties, geometry: { type: "Point", coordinates: [lon, lat] } });
 
 /** Text nodes only: notes come from the public, and names from OpenStreetMap. */
-function card(title: string, detail: string, link?: string): HTMLElement {
+function card(title: string, detail: string, tip?: string, link?: string): HTMLElement {
   const box = document.createElement("div");
   const strong = document.createElement("strong");
   strong.textContent = title;
   box.append(strong, document.createElement("br"), detail);
+  if (tip) box.append(document.createElement("br"), tip);
   if (link) {
     const a = document.createElement("a");
     Object.assign(a, { href: link, target: "_blank", rel: "noreferrer", textContent: "Directions" });
@@ -35,6 +36,27 @@ function card(title: string, detail: string, link?: string): HTMLElement {
     box.append(a);
   }
   return box;
+}
+
+/** A round pin with the group's icon, drawn at twice its size so that it stays sharp. */
+function pinImage({ color, icon }: { color: string; icon: string }): ImageData {
+  const size = 60;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext("2d")!;
+  const line = color === "#ffffff" ? "#1433d6" : "#ffffff";
+  c.beginPath();
+  c.arc(size / 2, size / 2, size / 2 - 4, 0, 7);
+  c.fillStyle = color;
+  c.fill();
+  c.lineWidth = 5;
+  c.strokeStyle = line;
+  c.stroke();
+  c.translate(15, 15);
+  c.scale(1.25, 1.25);
+  c.fillStyle = line;
+  c.fill(new Path2D(icon), "evenodd");
+  return c.getImageData(0, 0, size, size);
 }
 
 /** Street map. Nearby pins join into numbered circles; reports are red and never hidden in one. The same places are listed as text beside it. */
@@ -47,7 +69,7 @@ export default function StreetMap({ lat, lon, places, reports, focus, onSearch }
   // One map for as long as the page is open, so changing a filter does not load it again.
   useEffect(() => {
     if (!box.current) return;
-    const map = new MapLibre({ container: box.current, style: "https://tiles.openfreemap.org/styles/positron", center: [3.35, 6.6], zoom: 12, cooperativeGestures: true });
+    const map = new MapLibre({ container: box.current, style: "https://tiles.openfreemap.org/styles/bright", center: [3.35, 6.6], zoom: 12, cooperativeGestures: true });
     ref.current = map;
     map.addControl(new NavigationControl({ showCompass: false }));
     map.on("load", () => {
@@ -55,7 +77,15 @@ export default function StreetMap({ lat, lon, places, reports, focus, onSearch }
       map.addSource("reports", { type: "geojson", data: collection([]) });
       map.addLayer({ id: "groups", type: "circle", source: "places", filter: ["has", "point_count"], paint: { "circle-color": "#000", "circle-radius": ["step", ["get", "point_count"], 16, 10, 21, 40, 27], "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
       map.addLayer({ id: "counts", type: "symbol", source: "places", filter: ["has", "point_count"], layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-allow-overlap": true }, paint: { "text-color": "#fff" } });
-      map.addLayer({ id: "pins", type: "circle", source: "places", filter: ["!", ["has", "point_count"]], paint: { "circle-color": ["get", "color"], "circle-radius": 9, "circle-stroke-width": 3, "circle-stroke-color": ["get", "ring"] } });
+      for (const group of GROUP_NAMES) map.addImage(`pin-${group}`, pinImage(GROUP_LABELS[group]), { pixelRatio: 2 });
+      map.addLayer({
+        id: "pins", type: "symbol", source: "places", filter: ["!", ["has", "point_count"]],
+        layout: {
+          "icon-image": ["concat", "pin-", ["get", "group"]], "icon-allow-overlap": true, "text-optional": true,
+          "text-field": ["step", ["zoom"], "", 14, ["get", "title"]], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "top", "text-offset": [0, 1.4], "text-max-width": 9,
+        },
+        paint: { "text-color": "#000", "text-halo-color": "#fff", "text-halo-width": 1.5 },
+      });
       map.addLayer({ id: "reports", type: "circle", source: "reports", paint: { "circle-color": "#d0021b", "circle-radius": 11, "circle-stroke-width": 3, "circle-stroke-color": "#fff" } });
       map.on("click", "groups", async (e) => {
         const feature = e.features?.[0];
@@ -67,8 +97,8 @@ export default function StreetMap({ lat, lon, places, reports, focus, onSearch }
         map.on("click", layer, (e) => {
           const feature = e.features?.[0];
           if (!feature) return;
-          const { title, detail, link } = feature.properties;
-          new Popup({ offset: 14 }).setLngLat((feature.geometry as GeoJSON.Point).coordinates as [number, number]).setDOMContent(card(title, detail, link)).addTo(map);
+          const { title, detail, tip, link } = feature.properties;
+          new Popup({ offset: 14 }).setLngLat((feature.geometry as GeoJSON.Point).coordinates as [number, number]).setDOMContent(card(title, detail, tip, link)).addTo(map);
         });
       }
       for (const layer of ["groups", "pins", "reports"]) {
@@ -83,8 +113,7 @@ export default function StreetMap({ lat, lon, places, reports, focus, onSearch }
   useEffect(() => {
     if (!ready) return;
     ref.current?.getSource<GeoJSONSource>("places")?.setData(collection(places.map((p) => {
-      const { color } = GROUP_LABELS[groupOf(p.kind)];
-      return point(p, { title: p.name, detail: placeDetail(p), link: directions(p), color, ring: color === "#ffffff" ? "#1433d6" : "#ffffff" });
+      return point(p, { title: p.name, detail: placeDetail(p), tip: placeTip(p) ?? "", link: directions(p), group: groupOf(p.kind) });
     })));
   }, [ready, places]);
   useEffect(() => {
@@ -114,7 +143,7 @@ export default function StreetMap({ lat, lon, places, reports, focus, onSearch }
     const map = ref.current;
     if (!ready || !map || !focus) return;
     map.easeTo({ center: [focus.lon, focus.lat], zoom: 16 });
-    const popup = new Popup({ offset: 14, focusAfterOpen: false }).setLngLat([focus.lon, focus.lat]).setDOMContent(card(focus.name, placeDetail(focus), directions(focus))).addTo(map);
+    const popup = new Popup({ offset: 14, focusAfterOpen: false }).setLngLat([focus.lon, focus.lat]).setDOMContent(card(focus.name, placeDetail(focus), placeTip(focus), directions(focus))).addTo(map);
     return () => { popup.remove(); };
   }, [ready, focus]);
 

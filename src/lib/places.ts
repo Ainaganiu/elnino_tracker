@@ -3,7 +3,7 @@ import areas from "../data/ng-areas.json" with { type: "json" };
 import mapPlaces from "../data/ng-map-places.json" with { type: "json" };
 import { distanceKm, NIGERIAN_PLACES } from "./climate.ts";
 import type { Place } from "./default-place.ts";
-import { GROUP_NAMES, groupOf, type MapPlace } from "./place-groups.ts";
+import { GROUP_NAMES, groupOf, KIND_LABELS, type MapPlace } from "./place-groups.ts";
 
 export type { Place };
 
@@ -11,10 +11,10 @@ const NEAR_KM = 15;
 const FAR_KM = 60;
 
 /** The nearest places of each group, so that many restaurants never push out a water point. Where a group has nothing near, its three nearest within 60 km. */
-export function placesNear(lat: number, lon: number, limit = 40): MapPlace[] {
-  const all = (mapPlaces as Omit<MapPlace, "km">[])
+export function placesNear(lat: number, lon: number, limit = 60): MapPlace[] {
+  const all = (mapPlaces as (Omit<MapPlace, "km" | "name"> & { name?: string })[])
     .filter((p) => Math.abs(p.lat - lat) < 0.6)
-    .map((p) => ({ ...p, km: Math.round(distanceKm(lat, lon, p.lat, p.lon) * 10) / 10 }))
+    .map((p) => ({ ...p, name: p.name ?? KIND_LABELS[p.kind], km: Math.round(distanceKm(lat, lon, p.lat, p.lon) * 10) / 10 }))
     .filter((p) => p.km <= FAR_KM)
     .sort((a, b) => a.km - b.km);
   return GROUP_NAMES.flatMap((group) => {

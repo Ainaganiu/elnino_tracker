@@ -7,7 +7,7 @@ Built with Next.js on AWS Amplify, for the AWS "Amplify Your Ideas" hackathon (`
 ## What it does
 
 - **Today:** how hot it feels hour by hour, when to stay out of the sun, and advice for outdoor workers, older adults, pregnant people, athletes and children.
-- **Map:** how far each state is from its normal high, the week ahead and local areas in each state, and a street map of places to cool down, eat, drink, shop and get medical help.
+- **Map:** how far each state is from its normal high, the week ahead and local areas in each state, and a street map of over 19,000 places that help in the heat: water, shade, food, shelter, clinics and markets.
 - **Reports:** neighbours post power cuts, water shortages and extreme heat. Reports disappear after 24 hours.
 - **Alerts:** a WhatsApp message the evening before a dangerous day. No account needed.
 - **Assistant:** answers heat questions from the live forecast. Danger signs always get a fixed answer that points to 112.

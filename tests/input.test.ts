@@ -59,6 +59,7 @@ test("report notes lose links and phone numbers but keep ordinary numbers", () =
 test("places come back nearest first, and no group pushes out another", () => {
   const near = placesNear(6.5, 3.36, 10);
   assert.deepEqual(near.map((p) => p.km), near.map((p) => p.km).toSorted((a, b) => a - b));
+  assert.ok(near.every((p) => p.name), "places without a name get one");
   for (const group of GROUP_NAMES) {
     const count = near.filter((p) => groupOf(p.kind) === group).length;
     assert.ok(count > 0 && count <= 10, `${group}: ${count}`);

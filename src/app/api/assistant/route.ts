@@ -62,7 +62,7 @@ async function askModel(request: Request, question: string, place: Place, modelI
         },
       }),
       findPlaces: tool({
-        description: "The nearest places to the person, from OpenStreetMap: cool (parks, libraries, malls, water), eat (restaurants, cafes), medical (hospitals, clinics, pharmacies) or market. Opening hours are not known, and air conditioning only where it says so.",
+        description: "The nearest places to the person, from OpenStreetMap: cool (parks, libraries, malls), water (water points, wells that need treating), eat (restaurants, shops), medical (hospitals, clinics, pharmacies, police, fire), rest (places of worship, fuel and bus stations, hotels, toilets) or market. Opening hours are not known, and air conditioning only where it says so.",
         inputSchema: z.object({ need: z.enum(GROUP_NAMES).default("cool") }),
         execute: async ({ need }) => placesNear(place.lat, place.lon).filter((p) => groupOf(p.kind) === need).slice(0, 6).map(({ name, kind, km, ac }) => ({ name, kind, km, airConditioned: ac })),
       }),

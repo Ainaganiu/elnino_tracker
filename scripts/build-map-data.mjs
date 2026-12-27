@@ -1,12 +1,11 @@
-// Builds the map files from two downloads. Run: node scripts/build-map-data.mjs <states.geojson> <cool.json> <services.json> <areas.json>
+// Builds the map files. Run: node scripts/build-map-data.mjs <states.geojson> <areas.json> <places.json>...
 //   states: geoBoundaries NGA ADM1 simplified (GRID3, CC BY 4.0)
 // The rest are Overpass "out center tags" answers for Nigeria (OpenStreetMap, ODbL):
-//   cool:     parks, libraries, malls and water points
-//   services: named restaurants, fast food, cafes, hospitals, clinics, doctors, pharmacies and marketplaces
-//   areas:    named places tagged city, town, suburb, neighbourhood or quarter
+//   areas:  named places tagged city, town, suburb, neighbourhood or quarter
+//   places: any number of files holding the kinds listed in KINDS below
 import { readFile, writeFile } from "node:fs/promises";
 
-const [statesFile, coolFile, servicesFile, areasFile] = process.argv.slice(2);
+const [statesFile, areasFile, ...placeFiles] = process.argv.slice(2);
 const SCALE = 58.5, WEST = 2.6, NORTH = 13.95, TOLERANCE = 1.2;
 
 /** Douglas-Peucker line simplification. */
@@ -47,32 +46,43 @@ for (const { geometry, properties } of JSON.parse(await readFile(statesFile, "ut
 }
 await writeFile(new URL("../src/data/ng-state-shapes.json", import.meta.url), `${JSON.stringify(paths, null, 1)}\n`);
 
-const KINDS = {
-  park: "park", library: "library", mall: "mall", drinking_water: "water", water_point: "water", restaurant: "food", fast_food: "food", cafe: "food",
-  hospital: "health", clinic: "health", doctors: "health", pharmacy: "pharmacy", marketplace: "market",
-};
-const NAMES = { park: "Park", library: "Library", mall: "Shopping mall", water: "Water point" };
+/** Our kind of place, and the OpenStreetMap values that mean it. */
+const KINDS = Object.fromEntries(Object.entries({
+  park: "park garden nature_reserve", library: "library", mall: "mall department_store", supermarket: "supermarket",
+  culture: "cinema theatre museum gallery arts_centre", community: "community_centre townhall social_facility", pool: "swimming_pool",
+  water: "drinking_water water_point water_tap", well: "water_well",
+  food: "restaurant fast_food cafe ice_cream food_court", shop: "convenience beverages water",
+  health: "hospital clinic doctors health_post primary secondary tertiary centre yes", pharmacy: "pharmacy", emergency: "police fire_station",
+  market: "marketplace",
+  worship: "place_of_worship", fuel: "fuel", transport: "bus_station", toilets: "toilets", hotel: "hotel", shelter: "shelter",
+}).flatMap(([kind, values]) => values.split(" ").map((value) => [value, kind])));
+const TAGS = ["amenity", "healthcare", "shop", "leisure", "tourism", "man_made"];
+const kindOf = (tags) => TAGS.map((t) => (t !== "healthcare" && tags[t] === "yes" ? undefined : KINDS[tags[t]?.toLowerCase()])).find(Boolean);
+
 // Businesses and mapping notes that are tagged as public water points or malls.
 const NOT_PUBLIC = /table water|factory|\(picture\)|chemical|raw water|old water tank|reservoir|dam storage|unknown|medical|doors|boutique|electronics|bussiness/i;
-const CLOSED = new Set(["private", "no", "permit", "students", "customers"]);
+const CLOSED = new Set(["private", "no", "permit", "students", "residents", "military"]);
+const FOR_CUSTOMERS = new Set(["food", "shop", "supermarket", "fuel", "hotel", "mall", "culture", "pool"]);
 const read = async (file) => JSON.parse(await readFile(file, "utf8")).elements;
 const save = (name, rows) => writeFile(new URL(`../src/data/${name}`, import.meta.url), `[\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]\n`);
 
 const seen = new Set();
-const places = [...await read(coolFile), ...await read(servicesFile)].filter(({ tags }) => {
-  const kind = KINDS[tags.amenity];
-  return !CLOSED.has(tags.access) || (tags.access === "customers" && kind === "food");
-}).map(({ tags, lat, lon, center }) => {
-  const kind = KINDS[tags.leisure ?? tags.shop ?? tags.amenity] ?? KINDS[tags.amenity];
-  return {
-    kind, name: (tags.name ?? NAMES[kind])?.trim().slice(0, 80), lat: +(lat ?? center.lat).toFixed(4), lon: +(lon ?? center.lon).toFixed(4),
-    ...(tags.air_conditioning === "yes" && { ac: true }),
-  };
-}).filter((p) => p.kind && p.name && !(["water", "mall"].includes(p.kind) && NOT_PUBLIC.test(p.name))).filter((p) => {
+const places = [];
+for (const { type, id, tags, lat, lon, center } of (await Promise.all(placeFiles.map(read))).flat()) {
+  const kind = kindOf(tags);
+  const name = tags.name?.trim().slice(0, 80);
+  const at = { lat: +(lat ?? center.lat).toFixed(4), lon: +(lon ?? center.lon).toFixed(4) };
+  if (!kind || CLOSED.has(tags.access) || (tags.access === "customers" && !FOR_CUSTOMERS.has(kind))) continue;
+  if (kind === "pool" && !name) continue; // nearly all are in private homes
+  if (["water", "well"].includes(kind) && tags.drinking_water === "no") continue;
+  if (["water", "well", "mall"].includes(kind) && NOT_PUBLIC.test(name ?? "")) continue;
   // The same place is often mapped twice, as a point and as a building.
-  const key = `${p.kind}|${p.name.toLowerCase()}|${p.lat.toFixed(2)}|${p.lon.toFixed(2)}`;
-  return Object.values(NAMES).includes(p.name) || (!seen.has(key) && seen.add(key));
-});
+  const near = name ? `${name.toLowerCase()}|${at.lat.toFixed(2)}|${at.lon.toFixed(2)}` : `${at.lat.toFixed(3)}|${at.lon.toFixed(3)}`;
+  const keys = [`${type}${id}`, `${kind}|${near}`];
+  if (keys.some((k) => seen.has(k))) continue;
+  keys.forEach((k) => seen.add(k));
+  places.push({ kind, ...(name && { name }), ...at, ...(tags.air_conditioning === "yes" && { ac: true }) });
+}
 await save("ng-map-places.json", places);
 
 const RANK = { city: 0, town: 1, suburb: 2, quarter: 3, neighbourhood: 4 };
@@ -86,4 +96,6 @@ const areas = (await read(areasFile)).sort((a, b) => RANK[a.tags.place] - RANK[b
   return [{ name, state, lat: +lat.toFixed(2), lon: +lon.toFixed(2) }];
 });
 await save("ng-areas.json", areas);
+const counts = Object.groupBy(places, (p) => p.kind);
+console.info(Object.entries(counts).map(([kind, list]) => `${kind} ${list.length}`).join(", "));
 console.info(`${Object.keys(paths).length} states, ${places.length} places, ${areas.length} areas`);
