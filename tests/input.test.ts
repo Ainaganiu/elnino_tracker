@@ -3,7 +3,7 @@ import { createSign, generateKeyPairSync } from "node:crypto";
 import { test } from "node:test";
 import { ALERT_MAX, ALERT_MIN, alertRequest } from "../src/lib/alert-request.ts";
 import { clock, dayHeadline } from "../src/lib/heat.ts";
-import { coolPlacesNear } from "../src/lib/places.ts";
+import { cleanSearch, coolPlacesNear } from "../src/lib/places.ts";
 import { cleanNote, reportInput } from "../src/lib/report-input.ts";
 import { hasValidSignature, inboundTexts, isSnsUrl, parseCommand, type SnsEnvelope } from "../src/lib/whatsapp.ts";
 import { isNearNigeria, networkOf } from "../src/lib/visitor.ts";
@@ -67,4 +67,10 @@ test("visitors are counted by network, so one IPv6 customer is one visitor", () 
   assert.equal(networkOf("::ffff:203.0.113.9"), "203.0.113.9");
   assert.equal(networkOf("203.0.113.9"), "203.0.113.9");
   assert.deepEqual([isNearNigeria(6.6, 3.35), isNearNigeria(13.06, 5.24), isNearNigeria(51.5, -0.12)], [true, true, false]);
+});
+test("searches keep town names and lose hidden characters", () => {
+  assert.equal(cleanSearch("  Birnin   Kebbi, Kebbi "), "birnin kebbi, kebbi");
+  assert.equal(cleanSearch("Ọ̀yọ́"), "Ọ̀yọ́".normalize("NFC").toLowerCase());
+  assert.equal(cleanSearch("a\u0000b\u200b1\n"), "a b 1");
+  assert.ok(cleanSearch("x".repeat(500)).length <= 80);
 });

@@ -23,6 +23,10 @@ const geocodingSchema = z.object({
   })).optional(),
 });
 
+/** Keeps what town names are written with. Anything else, such as hidden characters, could make the limit check fail. */
+export const cleanSearch = (text: string) =>
+  text.normalize("NFC").replace(/[^\p{L}\p{M}\p{N} ,.'’()/-]+/gu, " ").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 80);
+
 const capitalName = ({ name, state }: { name: string; state: string }) => (name === state ? name : `${name}, ${state}`);
 
 /**
