@@ -82,7 +82,9 @@ prepare)
   gh variable set DEPLOY_ROLE_ARN --repo "$REPO" --body "$(output DeployRoleArn)"
   gh variable set PREVIEW_DEPLOY_ROLE_ARN --repo "$REPO" --body "$(output PreviewDeployRoleArn)"
   step "Deploys go through GitHub Actions only, after the tests pass"
-  if aws amplifygen3 app get --app "$APP" --output json | grep -q '"RepositoryUrl": "http'; then # a new app has no repository to deploy from
+  details=$(aws amplifygen3 app get --app "$APP" --output json) # outside the "if", so that a failed call stops the script
+  if ! grep -q '"RepositoryUrl": "http' <<<"$details"; then echo "Not connected to a repository, so there is nothing to turn off"
+  else
     for e in production preview; do aws amplifygen3 env edit --app "$APP" --env "$e" --deploy-on-push disable --deploy-on-pull-request disable; done
   fi
   step "Ready. Next: bash scripts/setup-aws.sh deploy" ;;

@@ -61,6 +61,9 @@ test("asking for one town never returns another first", async (t) => {
   assert.equal(await first("Surul"), "Surul, India", "a single answer must not guess");
   assert.equal(exactTown(await searchPlaces("Surul", 10), "Surul"), undefined, "an alert never goes to a town that only starts the same");
   assert.equal(exactTown(await searchPlaces("ABA, Abia", 10), "ABA, Abia")?.name, "Aba, Abia");
+  const alertIn = async (text: string) => exactTown(await searchPlaces(text, 10), text)?.name;
+  assert.equal(await alertIn("Ikeja, Kano"), undefined, "a town in another state is not the one asked for");
+  assert.deepEqual([await alertIn("Ikeja, Lagos State"), await alertIn("Ikeja, Nigeria"), await alertIn("Kano, Kano")], ["Ikeja, Lagos", "Ikeja, Lagos", "Kano"]);
   assert.ok((await searchPlaces("Aba")).some((p) => p.name === "Abakaliki, Ebonyi"), "still offered as a suggestion");
 });
 test("places far from a capital get the same source correction", () => {

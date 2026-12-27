@@ -87,6 +87,7 @@ function NearYou() {
   const [shown, setShown] = useState<Shown[]>(["cool", "water", "medical", "reports"]);
   const [focus, setFocus] = useState<MapPlace | null>(null);
   const [all, setAll] = useState(false);
+  const [recentre, setRecentre] = useState(0); // goes up to bring the map back to an area it already shows
   const places = useMemo(() => last?.nearby.places.filter((p) => shown.includes(groupOf(p.kind))) ?? NONE, [last, shown]);
   const reports = (shown.includes("reports") && last?.nearby.reports) || NONE;
   const toggle = (group: Shown) => { setFocus(null); setAll(false); setShown((now) => (now.includes(group) ? now.filter((g) => g !== group) : [...now, group])); };
@@ -109,10 +110,10 @@ function NearYou() {
       {!last && !failed && <p>Looking for places near {where}…</p>}
       {last && (
         <div className="flex flex-wrap gap-x-14 gap-y-9">
-          <div className="min-w-0 flex-[999_1_480px]"><StreetMap lat={last.lat} lon={last.lon} places={places} reports={reports} focus={focus} onSearch={(next) => { setFocus(null); setAll(false); setMoved(next); }} /></div>
+          <div className="min-w-0 flex-[999_1_480px]"><StreetMap lat={last.lat} lon={last.lon} places={places} reports={reports} focus={focus} recentre={recentre} onSearch={(next) => { setFocus(null); setAll(false); if (next.lat === at.lat && next.lon === at.lon) reload(); else setMoved(next); }} /></div>
           <div className="min-w-0 flex-[1_1_320px]">
             <h3 className="display text-[28px] font-semibold" aria-live="polite">{nearby || failed ? `Near ${last.where}` : "Looking…"}</h3>
-            {moved && <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => { setFocus(null); setMoved(null); }}>Back to {placeLabel(place)}</button>}
+            {moved && <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => { setFocus(null); setMoved(null); if (last.lat === place.lat && last.lon === place.lon) setRecentre((n) => n + 1); }}>Back to {placeLabel(place)}</button>}
             {shown.length === 0 && <p className="mt-3">Choose what to show above.</p>}
             {GROUP_NAMES.filter((g) => shown.includes(g) && !places.some((p) => groupOf(p.kind) === g)).map((g) => <p key={g} className="mt-3">{GROUP_LABELS[g].none}</p>)}
             <ul className="mt-2 max-h-[440px] overflow-y-auto p-1">

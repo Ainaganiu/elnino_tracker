@@ -112,7 +112,16 @@ export async function searchPlaces(text: string, limit = 5, typing = false): Pro
   return unique(ranked, limit);
 }
 
-const plain = (text: string) => text.split(",")[0].normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+const plain = (text: string) => text.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+/** One spelling for each state, so "Lagos State" is "Lagos" and "FCT" is "Abuja". */
+const stateKey = (text: string) => plain(text).replace(/state$/, "").replace(/^(?:fct.*|.*fct|federalcapitalterritory)$/, "abuja");
 
-/** The place in Nigeria with exactly the name asked for, for alerts. A near match could warn someone about the wrong town. */
-export const exactTown = (places: Place[], text: string) => places.find((p) => isNearNigeria(p.lat, p.lon) && plain(p.name) === plain(text));
+/** The place in Nigeria with exactly the name asked for, and in the state asked for, for alerts. A near match could warn someone about the wrong town. */
+export function exactTown(places: Place[], text: string): Place | undefined {
+  const [town, state = ""] = text.split(",");
+  const wanted = /^\s*(?:nigeria)?\s*$/i.test(state) ? null : stateKey(state);
+  return places.find((p) => {
+    const [name, inState = name] = p.name.split(","); // a capital with its state's name is written once: "Kano"
+    return isNearNigeria(p.lat, p.lon) && plain(name) === plain(town) && (!wanted || stateKey(inState) === wanted);
+  });
+}
