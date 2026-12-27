@@ -83,7 +83,7 @@ export function dayHeadline(hours: readonly HourReading[], now: number, groups: 
   const allDay = until === 24 && levels.indexOf(worst) === 0;
   const span = allDay ? "all day" : from === now ? `until ${clock(until)}` : `from ${clock(from)} to ${clock(until)}`;
   if (worst === 1) return `Take it slow ${span}`;
-  return worst === 2 ? `Stay out of the sun ${span}` : `Extreme heat: stay indoors ${span}`;
+  return worst === 2 ? `Extreme heat warning ${span}` : `Dangerous heat: stay indoors ${span}`;
 }
 
 /** The date and hour on the wall clock in a time zone. */

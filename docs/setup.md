@@ -51,7 +51,7 @@ Open `/team` on the live site, type your email and choose "Set or reset password
 
    > Heat alert for {{1}}: tomorrow it will feel like {{2}}. {{3}} Reply STOP to end these alerts.
 
-   Samples: `Kano`, `41°C`, `Stay out of the midday sun and drink water often.`
+   Samples: `Kano`, `41°C`, `Extreme heat warning: rest in shade at midday and drink water often.`
 4. Set the numbers, then run the deploy command again:
 
    ```bash

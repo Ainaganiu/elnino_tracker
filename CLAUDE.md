@@ -92,6 +92,7 @@ Four criteria, 25% each: technical innovation and originality (also the tie-brea
 - First aid text follows CDC/NIOSH, NHS and WHO guidance (sources in `src/app/first-aid/page.tsx`). Check them before changing it.
 - A saved forecast is shown offline only on its own day.
 - The app is in English only (decided December 27, 2026).
+- Never write "stay out of the sun". The levels read "Fine to be out", "Take it slow", "Extreme heat warning" (39° and up) and "Dangerous heat" (46° and up).
 - White, blue and black interface, with red (`#d0021b`) only for danger. Always pair colour with words.
 
 ## Data sources

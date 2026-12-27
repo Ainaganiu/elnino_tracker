@@ -10,7 +10,7 @@ import { getForecast } from "@/lib/weather";
 const ADVICE = {
   low: "Drink water often.",
   moderate: "Take it slow outdoors and drink water often.",
-  high: "Stay out of the midday sun and drink water often.",
+  high: "Extreme heat warning: rest in shade at midday and drink water often.",
   extreme: "Stay indoors in the coolest room and check on older neighbours.",
 };
 

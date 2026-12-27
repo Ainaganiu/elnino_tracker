@@ -15,7 +15,7 @@ const body = Be_Vietnam_Pro({ variable: "--font-body", subsets: ["latin", "latin
 
 export const metadata: Metadata = {
   title: { default: "Heatwave: when it is safe to be outside", template: "%s | Heatwave" },
-  description: "See how hot it will feel today in Nigeria, when to stay out of the sun, and where to cool down.",
+  description: "See how hot it will feel today in Nigeria, when it is safe to be outside, and where to cool down.",
 };
 export const viewport: Viewport = { themeColor: "#ffffff" };
 export const revalidate = 3600;

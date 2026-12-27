@@ -13,13 +13,13 @@ const day = (at: Record<number, number>) => Array.from({ length: 24 }, (_, h) =>
 
 test("the headline names the worst hours, and changes once they pass", () => {
   const hot = day({ 11: 35, 12: 40, 13: 39, 14: 35 });
-  assert.equal(dayHeadline(hot, 8), "Stay out of the sun from noon to 2 pm");
-  assert.equal(dayHeadline(hot, 13), "Stay out of the sun until 2 pm");
+  assert.equal(dayHeadline(hot, 8), "Extreme heat warning from noon to 2 pm");
+  assert.equal(dayHeadline(hot, 13), "Extreme heat warning until 2 pm");
   assert.equal(dayHeadline(hot, 14), "Take it slow until 3 pm");
   assert.equal(dayHeadline(hot, 15), "The worst of today's heat has passed");
-  assert.equal(dayHeadline(day({ 12: 46, 13: 46, 14: 44, 15: 44 }), 14), "Stay out of the sun until 4 pm");
+  assert.equal(dayHeadline(day({ 12: 46, 13: 46, 14: 44, 15: 44 }), 14), "Extreme heat warning until 4 pm");
   assert.equal(dayHeadline(day({}), 8), "Fine to be outside all day");
-  assert.equal(dayHeadline(day({ 12: 47 }), 8), "Extreme heat: stay indoors from noon to 1 pm");
+  assert.equal(dayHeadline(day({ 12: 47 }), 8), "Dangerous heat: stay indoors from noon to 1 pm");
   assert.equal(dayHeadline(Array(24).fill({ time: "", feelsLike: 34 }), 8), "Take it slow all day");
   assert.deepEqual([0, 12, 13, 24].map(clock), ["midnight", "noon", "1 pm", "midnight"]);
 });
