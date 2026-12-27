@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const TABS = [["/", "Today"], ["/map", "Map"], ["/reports", "Reports"], ["/alerts", "Alerts"]] as const;
+const TABS = [["/", "Today"], ["/map", "Map"], ["/reports", "Reports"], ["/alerts", "Alerts"], ["/first-aid", "First aid"]] as const;
 
 export function SiteHeader() {
   const path = usePathname();
@@ -15,7 +15,7 @@ export function SiteHeader() {
           <Link key={href} href={href} className="tab" aria-current={path === href ? "page" : undefined}>{label}</Link>
         ))}
       </nav>
-      <Link href="/alerts" className="button button-line max-sm:hidden" style={{ minHeight: 46 }}>Get WhatsApp alerts</Link>
+      <Link href="/alerts" className="button button-line max-sm:hidden" style={{ minHeight: 46 }}>Get heat alerts</Link>
     </header>
   );
 }

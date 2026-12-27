@@ -8,6 +8,7 @@ const PER_DAY = 1000;
 export async function POST(request: Request) {
   const input = reportInput.safeParse(await request.json().catch(() => null));
   if (!input.success) return problem(400, "Choose what is happening and keep the note under 200 characters.");
+  if (process.env.REPORTS === "off") return problem(503, "New reports are paused for now. You can still read the ones below.");
   return answer(async () => {
     if (!(await takeQuota(`report:${visitorKey(request)}`, PER_VISITOR))) return problem(429, "You have posted 5 reports today. You can post again tomorrow.");
     if (!(await takeQuota("report:all", PER_DAY))) return problem(429, "Too many reports today. Try again tomorrow.");

@@ -2,13 +2,17 @@
 
 import { useState } from "react";
 import type { ElNinoStatus } from "@/lib/climate";
-import { placeLabel } from "@/lib/default-place";
+import { placeLabel, townOf } from "@/lib/default-place";
 import { clock, dayHeadline, HEALTH_GROUPS, riskLevel } from "@/lib/heat";
 import type { HeatReport } from "@/lib/heat-report";
+import { DayPlanner } from "./day-planner";
+import { FamilyPlaces } from "./family-places";
 import { HeatLines } from "./heat-lines";
 import { useHeat } from "./heat-provider";
 import { GROUPS, LEVELS } from "./levels";
 import { PlacePicker } from "./place-picker";
+import { ReadAloud } from "./read-aloud";
+import { ShareButton } from "./share-button";
 
 const SEASONS: Record<string, string> = {
   DJF: "December to February", JFM: "January to March", FMA: "February to April", MAM: "March to May", AMJ: "April to June", MJJ: "May to July",
@@ -21,6 +25,7 @@ function summary(report: HeatReport, place: string): string {
   if (report.anomaly === null) return start;
   const month = new Date(`${today.date}T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
   const gap = Math.abs(report.anomaly).toFixed(1);
+  if (Number(gap) < 0.5) return `${start} The high of ${Math.round(today.high)}° is normal for ${month}.`;
   return `${start} The high of ${Math.round(today.high)}° is ${gap}° ${report.anomaly >= 0 ? "hotter" : "cooler"} than a normal ${month} day.`;
 }
 
@@ -35,7 +40,7 @@ export function TodayView({ elNino }: { elNino: ElNinoStatus | null }) {
 }
 
 function TodayReport({ elNino }: { elNino: ElNinoStatus | null }) {
-  const { place, groups, toggleGroup, report, failed } = useHeat();
+  const { place, groups, toggleGroup, report, failed, savedAt } = useHeat();
   const [picked, setPicked] = useState<number | null>(null);
 
   if (!report) {
@@ -50,12 +55,21 @@ function TodayReport({ elNino }: { elNino: ElNinoStatus | null }) {
   const hour = Math.min(picked ?? report.now.hour, report.hours.length - 1);
   const feelsLike = Math.round(report.hours[hour].feelsLike);
   const level = LEVELS[riskLevel(feelsLike, groups)];
+  const headline = dayHeadline(report.hours, report.now.hour, groups);
+  const peak = Math.round(report.days[0].feelsLikeHigh);
+  const hotNight = report.tonight !== null && riskLevel(report.tonight, groups) !== "low";
+  const night = report.tonight === null ? "" : hotNight ? `It stays hot tonight, and will not feel cooler than ${report.tonight}°.` : `Tonight it will cool down to feel like ${report.tonight}°.`;
   return (
     <div className="enter">
       <section className="wrap flex flex-wrap items-end justify-between gap-x-14 gap-y-8">
         <div className="min-w-0 flex-[1_1_520px]">
-          <h1 className="mt-4 max-w-[13ch]" style={{ fontSize: "clamp(46px, 7.4vw, 104px)" }}>{dayHeadline(report.hours, report.now.hour, groups)}</h1>
+          {savedAt && <p role="status" className="mt-4 font-semibold">Saved at {new Date(savedAt).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}. The newest forecast did not load, so you may be offline.</p>}
+          <h1 className="mt-4 max-w-[13ch]" style={{ fontSize: "clamp(46px, 7.4vw, 104px)" }}>{headline}</h1>
           <p className="mt-7 max-w-[46ch] text-[19px]">{summary(report, placeLabel(place))}</p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <ReadAloud text={`${headline}. ${summary(report, placeLabel(place))} ${night}`} />
+            <ShareButton place={townOf(place)} headline={headline} feelsLike={peak} color={LEVELS[riskLevel(peak, groups)].color} />
+          </div>
         </div>
         <div>
           <div className="huge text-[clamp(150px,19vw,264px)]" style={{ color: level.color === "var(--pale)" ? "var(--blue)" : level.color }}>{feelsLike}°</div>
@@ -71,6 +85,7 @@ function TodayReport({ elNino }: { elNino: ElNinoStatus | null }) {
           </ul>
         </div>
       </section>
+      <DayPlanner report={report} />
       <section className="on-dark mt-18 bg-blue text-white">
         <div className="wrap flex flex-wrap gap-x-20 gap-y-10 py-18">
           <div className="min-w-0 flex-[1_1_400px]">
@@ -89,6 +104,18 @@ function TodayReport({ elNino }: { elNino: ElNinoStatus | null }) {
           </div>
         </div>
       </section>
+      {night && (
+        <section className="wrap flex flex-wrap gap-x-20 gap-y-6 pt-20">
+          <h2 className="flex-[1_1_440px]">{night}</h2>
+          {hotNight && (
+            <ul className="flex min-w-0 flex-[1_1_420px] flex-col gap-3 text-[19px]">
+              <li>Open windows once it is cooler outside than inside. Keep your mosquito net up.</li>
+              <li>Keep water by the bed, and cool your skin with a damp cloth.</li>
+              <li>Check on older people and anyone who lives alone before you sleep.</li>
+            </ul>
+          )}
+        </section>
+      )}
       <section className="wrap py-20">
         <h2>The week ahead</h2>
         <ul className="mt-9 grid grid-cols-[repeat(auto-fit,minmax(128px,1fr))] gap-x-4 gap-y-8">
@@ -109,6 +136,7 @@ function TodayReport({ elNino }: { elNino: ElNinoStatus | null }) {
           {elNino && ` ${elNino.label} right now: the Pacific was ${Math.abs(elNino.index).toFixed(2)}° ${elNino.index >= 0 ? "warmer" : "cooler"} than average from ${SEASONS[elNino.season] ?? elNino.season} ${elNino.year} (NOAA).`}
         </p>
       </section>
+      <FamilyPlaces />
     </div>
   );
 }

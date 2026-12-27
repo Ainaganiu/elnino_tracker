@@ -5,6 +5,7 @@ import { z } from "zod";
 import { HEALTH_GROUPS, type HealthGroup } from "@/lib/heat";
 import type { HeatReport } from "@/lib/heat-report";
 import { DEFAULT_PLACE, type Place } from "@/lib/default-place";
+import { reviveReport } from "@/lib/saved-report";
 import { stored } from "./stored";
 
 const placeStore = stored<Place>("place", z.object({ name: z.string(), lat: z.number(), lon: z.number() }), DEFAULT_PLACE);
@@ -17,6 +18,7 @@ interface HeatContext {
   toggleGroup: (group: HealthGroup) => void;
   report: HeatReport | null;
   failed: boolean;
+  savedAt: number | null; // set when the newest forecast did not load and an earlier one from today is shown
 }
 const Context = createContext<HeatContext | null>(null);
 
@@ -27,13 +29,23 @@ export function useHeat(): HeatContext {
 }
 
 const REFRESH_AFTER = 15 * 60 * 1000;
-const STILL_USEFUL = 2 * 3600 * 1000;
 const keyOf = (place: Place) => `${place.lat},${place.lon}`;
+
+const SAVED = "last-forecast";
+function save(key: string, report: HeatReport) {
+  try { localStorage.setItem(SAVED, JSON.stringify({ key, report })); } catch { /* storage is full or blocked */ }
+}
+function savedFor(key: string): HeatReport | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVED) ?? "null") as { key: string; report: HeatReport } | null;
+    return saved?.key === key ? reviveReport(saved.report, new Date()) : null;
+  } catch { return null; }
+}
 
 export function HeatProvider({ initial, children }: { initial: HeatReport | null; children: ReactNode }) {
   const place = placeStore.use();
   const groups = groupStore.use();
-  const [loaded, setLoaded] = useState<{ key: string; report: HeatReport | null }>({ key: keyOf(DEFAULT_PLACE), report: initial });
+  const [loaded, setLoaded] = useState<{ key: string; report: HeatReport | null; old?: boolean }>({ key: keyOf(DEFAULT_PLACE), report: initial });
   const { lat, lon } = place;
   const key = keyOf(place);
   const [refresh, setRefresh] = useState(0);
@@ -55,10 +67,10 @@ export function HeatProvider({ initial, children }: { initial: HeatReport | null
     const request = new AbortController();
     fetch(`/api/heat?lat=${lat}&lon=${lon}`, { signal: request.signal })
       .then((res) => (res.ok ? (res.json() as Promise<HeatReport>) : Promise.reject(new Error(String(res.status)))))
-      .then((report) => setLoaded({ key: `${lat},${lon}`, report }))
+      .then((report) => { save(`${lat},${lon}`, report); setLoaded({ key: `${lat},${lon}`, report }); })
       .catch(() => {
-        // Keep what is on screen if it is recent and for this place; otherwise say that loading failed.
-        if (!request.signal.aborted) setLoaded((now) => (now.key === `${lat},${lon}` && now.report && Date.now() - now.report.asOf < STILL_USEFUL ? now : { key: `${lat},${lon}`, report: null }));
+        // Fall back to the last forecast for this place, but only on the day it is for.
+        if (!request.signal.aborted) setLoaded({ key: `${lat},${lon}`, report: savedFor(`${lat},${lon}`), old: true });
       });
     return () => request.abort();
   }, [lat, lon, refresh]);
@@ -67,7 +79,7 @@ export function HeatProvider({ initial, children }: { initial: HeatReport | null
   const toggleGroup = (group: HealthGroup) =>
     groupStore.set(groups.includes(group) ? groups.filter((g) => g !== group) : [...groups, group]);
   return (
-    <Context value={{ place, setPlace: placeStore.set, groups, toggleGroup, report: current ? loaded.report : null, failed: current && !loaded.report }}>
+    <Context value={{ place, setPlace: placeStore.set, groups, toggleGroup, report: current ? loaded.report : null, failed: current && !loaded.report, savedAt: current && loaded.old && loaded.report ? loaded.report.asOf : null }}>
       {children}
     </Context>
   );

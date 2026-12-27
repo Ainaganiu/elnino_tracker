@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: One-time setup for the Heatwave tracker - app role, GitHub deploy role, WhatsApp events and a budget alarm.
 
 Parameters:
-  AppName: { Type: String, Default: heatwave-tracker }
+  AppName: { Type: String, Default: elnino-tracker }
   Repository: { Type: String, Default: Ainaganiu/elnino_tracker, Description: GitHub owner/repo that may deploy }
   ExistingGitHubProviderArn:
     Type: String
@@ -69,6 +69,10 @@ Resources:
                 Effect: Allow
                 Action: bedrock:InvokeModel
                 Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0
+              - Sid: SendEmail # only from addresses verified in this account
+                Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*
               - Sid: SendWhatsApp
                 Effect: Allow
                 Action: social-messaging:SendWhatsAppMessage
@@ -158,6 +162,11 @@ Resources:
                 Resource:
                   - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}
                   - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/*
+              # Uploading the code happens before it belongs to an app, so AWS accepts only "*" for these two.
+              - Sid: UploadSource
+                Effect: Allow
+                Action: [amplifygen3:CreateSourceUpload, amplifygen3:GetSourceUpload]
+                Resource: "*"
               - Sid: KeepAppRole
                 Effect: Allow
                 Action: iam:PassRole
@@ -205,6 +214,11 @@ Resources:
                 Effect: Deny
                 Action: amplifygen3:Delete*
                 Resource: "*" # a deny, so the widest scope is the safest
+              # Uploading the code happens before it belongs to an app, so AWS accepts only "*" for these two.
+              - Sid: UploadSource
+                Effect: Allow
+                Action: [amplifygen3:CreateSourceUpload, amplifygen3:GetSourceUpload]
+                Resource: "*"
               - Sid: KeepAppRole
                 Effect: Allow
                 Action: iam:PassRole

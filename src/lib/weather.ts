@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { localTime } from "./heat.ts";
+
+export { localTime };
 
 export interface Hour { time: string; temperature: number; feelsLike: number }
 export interface Day { date: string; high: number; low: number; feelsLikeHigh: number }
@@ -75,12 +78,6 @@ async function getJson(url: string, revalidate: number): Promise<unknown> {
 
 const ONE_HOUR = 3600;
 const TOO_OLD = 3 * ONE_HOUR * 1000;
-
-/** The date and hour on the wall clock in a time zone. */
-export function localTime(timezone: string, at: Date): { date: string; hour: number } {
-  const text = at.toLocaleString("sv-SE", { timeZone: timezone }); // "2026-12-27 09:05:00"
-  return { date: text.slice(0, 10), hour: Number(text.slice(11, 13)) };
-}
 
 /** How long ago a forecast was made, in milliseconds. */
 export function forecastAge(forecast: Forecast, at: Date): number {

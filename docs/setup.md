@@ -8,7 +8,7 @@ Region: London (`eu-west-2`). You run these steps once. After that, every push t
 bash scripts/setup-aws.sh prepare YOUR_EMAIL
 ```
 
-This creates, from `infra/setup.yaml`, the roles, the WhatsApp topic and an email warning when costs pass half of $10 a month. It then creates the Amplify app, connects its integrations and sets the GitHub variables. The app and each deploy role can do only what the template lists. If it says the GitHub provider already exists, add `ExistingGitHubProviderArn=<its ARN>` to the `stack BudgetEmail` line in the script.
+This creates, from `infra/setup.yaml`, the roles, the WhatsApp topic and an email warning when costs pass half of $10 a month. It then sets up the Amplify app `elnino-tracker` (creating it if needed), connects its integrations, sets the GitHub variables and turns off Amplify's own deploys, so that nothing goes live before the tests pass. The app and each deploy role can do only what the template lists. If it says the GitHub provider already exists, add `ExistingGitHubProviderArn=<its ARN>` to the `stack BudgetEmail` line in the script.
 
 ## 2. Put it online
 
@@ -22,7 +22,7 @@ Later, every push to `main` deploys by itself. The address is in the summary of 
 
 Add the `preview` label to a pull request to deploy it for checking. Previews share one database, separate from the live one.
 
-**The preview database never sleeps and uses the same free monthly allowance as the live site. If the allowance runs out, Amplify pauses both until the next month.** So end previews when you finish, and check the use now and then:
+**The preview database never sleeps and uses the same free monthly allowance as the live site. If the allowance runs out, Amplify pauses both.** They do not come back by themselves: on the first of the next month, run `aws amplifygen3 backend resume --app elnino-tracker --region eu-west-2`. So end previews when you finish, and check the use now and then:
 
 ```bash
 bash scripts/setup-aws.sh end-previews
@@ -32,7 +32,7 @@ bash scripts/setup-aws.sh usage
 ## 3. Turn on the evening alerts
 
 ```bash
-bash scripts/setup-aws.sh live https://YOUR_LIVE_ADDRESS
+bash scripts/setup-aws.sh live https://elnino-tracker.amplify.app
 ```
 
 ## 4. Make yourself a moderator
@@ -45,19 +45,31 @@ Open `/team` on the live site, type your email and choose "Set or reset password
 
 ## 5. Connect WhatsApp
 
-1. In the AWS console (London), open AWS End User Messaging, then Social messaging, and add a WhatsApp business account. The phone number must be able to receive a text or call, and must not be in use in the WhatsApp app.
-2. Set its event destination to the topic whose name starts with `heatwave-setup-WhatsAppTopic`.
-3. Create a **utility** template named `heat_alert`, language English (`en`), and wait for Meta to approve it:
+1. In the AWS console (London), open AWS End User Messaging, then Social messaging, and add a WhatsApp business account. The phone number must be able to receive a text or call, and must not be in use in the WhatsApp app. Visitors see this number and the account's display name, so do not use a personal one.
+2. Run this, then the deploy command:
+
+   ```bash
+   bash scripts/setup-aws.sh whatsapp
+   ```
+
+   It sends incoming messages to the app, stores the number in Amplify, and asks Meta to approve the alert message:
 
    > Heat alert for {{1}}: tomorrow it will feel like {{2}}. {{3}} Reply STOP to end these alerts.
 
-   Samples: `Kano`, `41°C`, `Stay out of the midday sun and drink water often.`
-4. Set the numbers, then run the deploy command again:
+3. Add a payment method for the WhatsApp account in Meta Business Suite if it asks for one. Alerts are paid messages. Check the price for Nigeria first.
+
+## 6. Connect email
+
+1. Run this with the address that alerts are sent from, open the email Amazon sends to it, and confirm:
 
    ```bash
-   aws amplifygen3 var set WHATSAPP_NUMBER <number in full, digits only> --region eu-west-2 -e production
-   aws amplifygen3 var set WHATSAPP_PHONE_NUMBER_ID <phone-number-id-...> --region eu-west-2 -e production
+   bash scripts/setup-aws.sh email YOUR_SENDING_ADDRESS
    ```
+
+2. In the AWS console (London), open Amazon SES, then Account dashboard, and choose **Request production access** (type: transactional). Say that people ask for the alerts, confirm by a link, and can stop with one click. Until AWS approves, emails reach only addresses verified in SES, up to 200 a day.
+3. Run the deploy command again.
+
+An address at your own domain is best. Emails sent through SES from a Gmail or Yahoo address often land in spam, because those providers do not vouch for them.
 
 ## If something breaks
 

@@ -67,7 +67,7 @@ export function Assistant() {
             {busy && <p>Checking the heat in {placeLabel(place)}…</p>}
             {answer && <p className={`enter display rounded-2xl text-[21px] leading-snug ${answer.urgent ? "bg-danger p-5" : "py-2"}`}>{answer.text}</p>}
           </div>
-          {answer?.urgent && <a href="tel:112" className="button bg-white text-danger">Call 112</a>}
+          {answer?.urgent && <><a href="tel:112" className="button bg-white text-danger">Call 112</a><Link href="/first-aid" onClick={() => setOpen(false)} className="button border-white">See first aid steps</Link></>}
           {answer?.alert && (
             <div className="flex gap-2.5">
               <Link className="button flex-1 bg-white text-black" onClick={() => setOpen(false)}

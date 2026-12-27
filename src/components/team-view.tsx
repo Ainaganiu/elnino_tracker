@@ -77,9 +77,9 @@ function SignIn({ onDone }: { onDone: () => void }) {
 
 const PAGE = 100;
 /** The newest reports, or those older than the last one shown. */
-function page(before?: string) {
-  const query = backend!.from("reports").select("id, category, note, lat, lon, created_at").order("created_at", { ascending: false }).limit(PAGE);
-  return before ? query.lt("created_at", before) : query;
+function page(last?: Row) {
+  const query = backend!.from("reports").select("id, category, note, lat, lon, created_at").order("created_at", { ascending: false }).order("id").limit(PAGE);
+  return last ? query.or(`created_at.lt."${last.created_at}",and(created_at.eq."${last.created_at}",id.gt.${last.id})`) : query;
 }
 
 function Reports({ onSignedOut }: { onSignedOut: () => void }) {
@@ -87,6 +87,7 @@ function Reports({ onSignedOut }: { onSignedOut: () => void }) {
   const [asking, setAsking] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -100,7 +101,9 @@ function Reports({ onSignedOut }: { onSignedOut: () => void }) {
   }, []);
 
   async function loadMore() {
-    const { data, error } = await page(rows?.at(-1)?.created_at);
+    setLoading(true);
+    const { data, error } = await page(rows?.at(-1));
+    setLoading(false);
     if (error) return setMessage("Older reports did not load. Try again.");
     setRows((all) => [...(all ?? []), ...((data ?? []) as Row[])]);
     setMore(data?.length === PAGE);
@@ -132,7 +135,7 @@ function Reports({ onSignedOut }: { onSignedOut: () => void }) {
           </li>
         ))}
       </ul>
-      {more && <button type="button" className="button button-line" onClick={loadMore}>Show older reports</button>}
+      {more && <button type="button" className="button button-line" disabled={loading} onClick={loadMore}>Show older reports</button>}
     </Frame>
   );
 }
