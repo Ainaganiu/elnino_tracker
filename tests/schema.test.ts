@@ -43,6 +43,7 @@ test("visitors cannot write reports, or read phone numbers, counters or quotas",
     await assert.rejects(as(role, "insert into reports (category, lat, lon) values ('extreme_heat', 1, 1)"), denied);
     await assert.rejects(as(role, "update reports set note = 'x'"), denied);
     await assert.rejects(as(role, "select phone from alert_subscriptions"), denied);
+    await assert.rejects(as(role, "select email from email_subscriptions"), denied);
     await assert.rejects(as(role, "select * from usage_counters"), denied);
     await assert.rejects(as(role, "select take_quota('x', current_date, 1)"), denied);
   }

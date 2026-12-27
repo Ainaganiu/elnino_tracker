@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { riskLevel } from "@/lib/heat";
 import { readingsAt } from "@/lib/heat-report";
 import { check, db } from "@/lib/server/db";
+import { sendAlertEmail } from "@/lib/server/email-client";
 import { answer, problem } from "@/lib/server/http";
 import { sendHeatAlert } from "@/lib/server/whatsapp-client";
 import { getForecast } from "@/lib/weather";
@@ -20,18 +21,27 @@ function isAllowed(request: Request): boolean {
   return Boolean(secret) && given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-interface Subscription { phone: string; place_name: string; lat: string; lon: string; threshold: number }
+interface Channel {
+  table: "alert_subscriptions" | "email_subscriptions";
+  id: "phone" | "email";
+  atOnce: number;
+  send: (to: string, place: string, feelsLike: number, advice: string) => Promise<void>;
+}
+const CHANNELS: Channel[] = [
+  { table: "alert_subscriptions", id: "phone", atOnce: 10, send: sendHeatAlert },
+  { table: "email_subscriptions", id: "email", atOnce: 2, send: sendAlertEmail }, // new accounts may send one a second
+];
+interface Subscription { to: string; place_name: string; lat: string; lon: string; threshold: number }
 const PAGE = 500;
-const AT_ONCE = 10;
 
 /** Marks the person as messaged today. False when another run got there first. */
-async function claim(phone: string, today: string): Promise<boolean> {
-  const rows = check(await db().from("alert_subscriptions").update({ last_sent_on: today }).eq("phone", phone)
-    .or(`last_sent_on.is.null,last_sent_on.lt.${today}`).select("phone"));
+async function claim({ table, id }: Channel, to: string, today: string): Promise<boolean> {
+  const rows = check(await db().from(table).update({ last_sent_on: today }).eq(id, to)
+    .or(`last_sent_on.is.null,last_sent_on.lt.${today}`).select("place_name"));
   return rows?.length === 1;
 }
 
-/** Runs each evening. Messages everyone whose place will reach their temperature tomorrow, at most once a day. */
+/** Runs each evening. Messages everyone whose place will reach their temperature tomorrow, at most once a day per channel. */
 export async function POST(request: Request) {
   if (!isAllowed(request)) return problem(401, "Not allowed.");
   return answer(async () => {
@@ -46,28 +56,36 @@ export async function POST(request: Request) {
       return known;
     };
 
-    async function alertOne({ phone, place_name, lat, lon, threshold }: Subscription): Promise<void> {
+    async function alertOne(channel: Channel, { to, place_name, lat, lon, threshold }: Subscription): Promise<void> {
       try {
         const feelsLike = await tomorrowIn(Number(lat), Number(lon));
-        if (feelsLike < threshold || !(await claim(phone, today))) return;
+        if (feelsLike < threshold || !(await claim(channel, to, today))) return;
         try {
-          await sendHeatAlert(phone, place_name, feelsLike, ADVICE[riskLevel(feelsLike)]);
+          await channel.send(to, place_name, feelsLike, ADVICE[riskLevel(feelsLike)]);
         } catch (error) {
-          check(await db().from("alert_subscriptions").update({ last_sent_on: null }).eq("phone", phone)); // so a second run tries again
+          check(await db().from(channel.table).update({ last_sent_on: null }).eq(channel.id, to)); // so a second run tries again
           throw error;
         }
         result.sent++;
       } catch (error) {
         result.failed++;
-        console.error("Alert not sent:", error instanceof Error ? error.name : "unknown"); // never the number
+        console.error(`Alert not sent by ${channel.id}:`, error instanceof Error ? error.name : "unknown"); // never the number or address
       }
     }
 
-    for (let after = "", page: Subscription[] | null = null; page === null || page.length === PAGE; after = page.at(-1)?.phone ?? after) {
-      page = (check(await db().from("alert_subscriptions").select("phone, place_name, lat, lon, threshold")
-        .gt("phone", after).order("phone").limit(PAGE)) ?? []) as Subscription[];
-      result.checked += page.length;
-      for (let i = 0; i < page.length; i += AT_ONCE) await Promise.all(page.slice(i, i + AT_ONCE).map(alertOne));
+    // One channel failing, WhatsApp say, must not stop the other.
+    for (const channel of CHANNELS) {
+      try {
+        for (let after = "", page: Subscription[] | null = null; page === null || page.length === PAGE; after = page.at(-1)?.to ?? after) {
+          page = (check(await db().from(channel.table).select(`to:${channel.id}, place_name, lat, lon, threshold`)
+            .gt(channel.id, after).order(channel.id).limit(PAGE)) ?? []) as unknown as Subscription[];
+          result.checked += page.length;
+          for (let i = 0; i < page.length; i += channel.atOnce) await Promise.all(page.slice(i, i + channel.atOnce).map((s) => alertOne(channel, s)));
+        }
+      } catch (error) {
+        result.failed++;
+        console.error(`Alerts by ${channel.id} stopped:`, error instanceof Error ? error.message : "unknown");
+      }
     }
 
     // Reports are hidden the moment they expire; this removes them for good, along with old counters.

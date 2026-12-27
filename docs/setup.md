@@ -59,6 +59,19 @@ Open `/team` on the live site, type your email and choose "Set or reset password
    aws amplifygen3 var set WHATSAPP_PHONE_NUMBER_ID <phone-number-id-...> --region eu-west-2 -e production
    ```
 
+## 6. Connect email
+
+1. Run this with the address that alerts are sent from, open the email Amazon sends to it, and confirm:
+
+   ```bash
+   bash scripts/setup-aws.sh email YOUR_SENDING_ADDRESS
+   ```
+
+2. In the AWS console (London), open Amazon SES, then Account dashboard, and choose **Request production access** (type: transactional). Say that people ask for the alerts, confirm by a link, and can stop with one click. Until AWS approves, emails reach only addresses verified in SES, up to 200 a day.
+3. Run the deploy command again.
+
+An address at your own domain is best. Emails sent through SES from a Gmail or Yahoo address often land in spam, because those providers do not vouch for them.
+
 ## If something breaks
 
 ```bash

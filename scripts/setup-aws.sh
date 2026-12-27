@@ -4,6 +4,7 @@
 #   bash scripts/setup-aws.sh deploy                    asks GitHub Actions to test and deploy main
 #   bash scripts/setup-aws.sh live https://your-address turns on the evening alerts and WhatsApp messages
 #   bash scripts/setup-aws.sh moderator you@example.com makes an account that can remove reports, at /team
+#   bash scripts/setup-aws.sh email alerts@example.com  sends the alert emails from this address, once you confirm it
 #   bash scripts/setup-aws.sh rollback                  puts the previous version of the site back
 #   bash scripts/setup-aws.sh usage                     shows how much of the free monthly allowance is used
 #   bash scripts/setup-aws.sh end-previews              deletes the preview databases, so they stop using the allowance
@@ -97,6 +98,12 @@ moderator)
   # The first password is random and never shown. The person sets their own from the page.
   openssl rand -base64 24 | tr -d '\r\n' | aws amplifygen3 backend user create --app "$APP" --env production --email "$2" --email-verified
   step "Open /team on the site, type this email and choose Set or reset password" ;;
+email)
+  [[ "${2:-}" == *@*.* ]] || { echo "Add the address that alerts are sent from"; exit 1; }
+  if aws sesv2 get-email-identity --email-identity "$2" >/dev/null 2>&1; then echo "Already added"
+  else aws sesv2 create-email-identity --email-identity "$2" --tags Key=project,Value="$APP" >/dev/null; fi
+  aws amplifygen3 var set EMAIL_FROM "$2" --app "$APP" --env production
+  step "Open the email from Amazon and confirm the address. Then run: bash scripts/setup-aws.sh deploy" ;;
 rollback)
   aws amplifygen3 rollback --app "$APP" --env production
   step "The previous version is back. Fix main before the next push, or the push will replace it" ;;
@@ -109,5 +116,5 @@ end-previews)
     aws amplifygen3 branch delete --app "$APP" --env preview --name "$name" --allow-deployed-branch --yes
   done
   step "Preview databases are gone. Labelling a pull request "preview" makes a new one" ;;
-*) sed -n '2,9p' "$0"; exit 1 ;;
+*) sed -n '2,10p' "$0"; exit 1 ;;
 esac
