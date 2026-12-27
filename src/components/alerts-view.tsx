@@ -57,7 +57,11 @@ function AlertForm({ number, email, params }: { number: string | null; email: bo
 }
 
 function EmailForm({ open, place, limit }: { open: boolean; place: string; limit: number }) {
-  const [state, setState] = useState<{ step: "idle" | "sending" | "sent" | "error"; text: string }>({ step: "idle", text: "" });
+  const [last, setLast] = useState<{ step: "idle" | "sending" | "sent" | "error"; text: string; about: string }>({ step: "idle", text: "", about: "" });
+  // A result belongs to the town and temperature it was for, so changing either frees the button.
+  const about = `${place}|${limit}`;
+  const state = last.about === about ? last : { step: "idle", text: "" };
+  const setState = (next: Omit<typeof last, "about">) => setLast({ ...next, about });
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);

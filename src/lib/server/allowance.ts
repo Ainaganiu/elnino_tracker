@@ -51,12 +51,12 @@ export async function heatForVisitor(request: Request, lat: number, lon: number)
 }
 
 /** Place search for a visitor. */
-export async function searchForVisitor(request: Request, text: string, limit?: number): Promise<Place[]> {
+export async function searchForVisitor(request: Request, text: string, limit?: number, typing = false): Promise<Place[]> {
   const query = cleanSearch(text);
   if (query.length < 2) return [];
   const known = searchLocal(query, limit);
   if (known) return known; // costs nothing, so it is never limited
   const allowed = await allow(request, `find:${query}`, SEARCHES).catch(() => true);
   if (!allowed) throw new AllowanceError();
-  return searchPlaces(query, limit);
+  return searchPlaces(query, limit, typing);
 }

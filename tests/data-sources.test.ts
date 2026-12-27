@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyShift, distanceKm, monthlyNormals, nearestPlace, NIGERIAN_PLACES, parseOni } from "../src/lib/climate.ts";
 import { readingsAt } from "../src/lib/heat-report.ts";
-import { searchPlaces } from "../src/lib/places.ts";
+import { exactTown, searchPlaces } from "../src/lib/places.ts";
 import { forecastAge, localTime, parseOpenMeteo, parseWeatherApi } from "../src/lib/weather.ts";
 
 test("Open-Meteo answers are mapped, and malformed ones rejected", () => {
@@ -48,7 +48,7 @@ test("asking for one town never returns another first", async (t) => {
   const result = (name: string, admin1: string, country_code = "NG", country = "Nigeria") => ({ name, admin1, country, country_code, latitude: 5, longitude: 7 });
   const answers: Record<string, object[]> = {
     aba: [result("Abadan", "Khuzestan", "IR", "Iran"), result("Aba", "Abia State")], oyo: [result("Oyo", "Oyo State")],
-    kano: [result("Kano", "Kagera", "TZ", "Tanzania")], ikeja: [result("Ikeja", "Lagos")], surul: [result("Surul", "West Bengal", "IN", "India")], aberdeen: [result("Aberdeen", "South Dakota", "US", "United States"), result("Aberdeen", "Scotland", "GB", "United Kingdom")],
+    kano: [result("Kano", "Kagera", "TZ", "Tanzania")], ikeja: [result("Ikeja", "Lagos")], surul: [{ ...result("Surul", "West Bengal", "IN", "India"), latitude: 23.7, longitude: 87.7 }], aberdeen: [result("Aberdeen", "South Dakota", "US", "United States"), result("Aberdeen", "Scotland", "GB", "United Kingdom")],
   };
   t.mock.method(globalThis, "fetch", async (url: string) => Response.json({ results: answers[new URL(url).searchParams.get("name")!] }));
   const first = async (text: string) => (await searchPlaces(text, 1))[0].name;
@@ -57,8 +57,10 @@ test("asking for one town never returns another first", async (t) => {
   assert.equal(await first("Kano"), "Kano");
   assert.equal(await first("Ikeja, Lagos"), "Ikeja, Lagos");
   assert.equal(await first("Aberdeen, United Kingdom"), "Aberdeen, United Kingdom");
-  assert.equal((await searchPlaces("Surul"))[0].name, "Surulere, Lagos", "half-typed names prefer Nigeria");
+  assert.equal((await searchPlaces("Surul", 5, true))[0].name, "Surulere, Lagos", "half-typed names prefer Nigeria");
   assert.equal(await first("Surul"), "Surul, India", "a single answer must not guess");
+  assert.equal(exactTown(await searchPlaces("Surul", 10), "Surul"), undefined, "an alert never goes to a town that only starts the same");
+  assert.equal(exactTown(await searchPlaces("ABA, Abia", 10), "ABA, Abia")?.name, "Aba, Abia");
   assert.ok((await searchPlaces("Aba")).some((p) => p.name === "Abakaliki, Ebonyi"), "still offered as a suggestion");
 });
 test("places far from a capital get the same source correction", () => {

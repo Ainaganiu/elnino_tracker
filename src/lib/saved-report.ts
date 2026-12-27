@@ -5,6 +5,11 @@ import type { HeatReport } from "./heat-report.ts";
 export function reviveReport(report: HeatReport, at: Date): HeatReport | null {
   if (!report.timezone) return null; // saved by an older version of the app
   const { date, hour } = localTime(report.timezone, at);
+  return atClock(report, date, hour);
+}
+
+/** The same for a date and hour already read from the clock. */
+export function atClock(report: HeatReport, date: string, hour: number): HeatReport | null {
   const reading = report.hours[hour];
   return date === report.now.date && reading ? { ...report, now: { date, hour, feelsLike: reading.feelsLike } } : null;
 }

@@ -29,7 +29,10 @@ async function send(to: string, { subject, text, html }: Email, stopApi?: string
         Headers: stopApi ? [{ Name: "List-Unsubscribe", Value: `<${stopApi}>` }, { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" }] : undefined,
       },
     },
-  }));
+  })).catch((error: unknown) => {
+    // Amazon's message can name the address it refused, and errors are logged, so only the kind of error goes on.
+    throw new Error(`Email not sent: ${error instanceof Error ? error.name : "unknown"}`);
+  });
 }
 
 /** The link's data sits after "#", so it never reaches server logs. Opening it changes nothing until a button is pressed. */

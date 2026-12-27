@@ -1,8 +1,7 @@
-import { searchPlaces } from "@/lib/places";
+import { exactTown, searchPlaces } from "@/lib/places";
 import { check, db, hashed, takeQuota } from "@/lib/server/db";
 import { problem } from "@/lib/server/http";
 import { sendText } from "@/lib/server/whatsapp-client";
-import { isNearNigeria } from "@/lib/visitor";
 import { hasValidSignature, type InboundText, inboundTexts, isSnsUrl, parseCommand, snsEnvelope } from "@/lib/whatsapp";
 
 const PER_PERSON = 20;
@@ -15,7 +14,7 @@ async function reply(phone: string, text: string): Promise<string> {
   if (command.kind === "help") return HELP;
   if (command.kind === "stop") return "Heat alerts are off and your number has been deleted.";
   // Alerts run once each evening on Nigerian time, so they are only for places in and near Nigeria.
-  const place = (await searchPlaces(command.place, 10)).find((p) => isNearNigeria(p.lat, p.lon));
+  const place = exactTown(await searchPlaces(command.place, 10), command.place);
   if (!place) return `I could not find "${command.place}" in Nigeria. Send the name of a town, for example: Alert me in Kano when it will feel like 39° or more.`;
   const { name, lat, lon } = place;
   check(await db().from("alert_subscriptions")

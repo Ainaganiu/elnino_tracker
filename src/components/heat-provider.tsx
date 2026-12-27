@@ -1,11 +1,11 @@
 "use client";
 
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
-import { HEALTH_GROUPS, type HealthGroup } from "@/lib/heat";
+import { HEALTH_GROUPS, type HealthGroup, localTime } from "@/lib/heat";
 import type { HeatReport } from "@/lib/heat-report";
 import { DEFAULT_PLACE, type Place } from "@/lib/default-place";
-import { reviveReport } from "@/lib/saved-report";
+import { atClock, reviveReport } from "@/lib/saved-report";
 import { stored } from "./stored";
 
 const placeStore = stored<Place>("place", z.object({ name: z.string(), lat: z.number(), lon: z.number() }), DEFAULT_PLACE);
@@ -42,6 +42,8 @@ function savedFor(key: string): HeatReport | null {
   } catch { return null; }
 }
 
+const everyMinute = (changed: () => void) => { const timer = setInterval(changed, 60_000); return () => clearInterval(timer); };
+
 export function HeatProvider({ initial, children }: { initial: HeatReport | null; children: ReactNode }) {
   const place = placeStore.use();
   const groups = groupStore.use();
@@ -70,16 +72,23 @@ export function HeatProvider({ initial, children }: { initial: HeatReport | null
       .then((report) => { save(`${lat},${lon}`, report); setLoaded({ key: `${lat},${lon}`, report }); })
       .catch(() => {
         // Fall back to the last forecast for this place, but only on the day it is for.
-        if (!request.signal.aborted) setLoaded({ key: `${lat},${lon}`, report: savedFor(`${lat},${lon}`), old: true });
+        if (request.signal.aborted) return;
+        const wanted = `${lat},${lon}`;
+        setLoaded((now) => ({ key: wanted, report: savedFor(wanted) ?? (now.key === wanted && now.report ? reviveReport(now.report, new Date()) : null), old: true }));
       });
     return () => request.abort();
   }, [lat, lon, refresh]);
 
   const current = loaded.key === key;
+  // A page kept by the phone can hold an earlier day's forecast, so what is shown always follows the clock.
+  const timezone = loaded.report?.timezone;
+  const clock = useSyncExternalStore(everyMinute, () => { if (!timezone) return null; const { date, hour } = localTime(timezone, new Date()); return `${date} ${hour}`; }, () => null);
+  const [date, hour] = clock?.split(" ") ?? [];
+  const report = !current || !loaded.report ? null : clock ? atClock(loaded.report, date, Number(hour)) : loaded.report;
   const toggleGroup = (group: HealthGroup) =>
     groupStore.set(groups.includes(group) ? groups.filter((g) => g !== group) : [...groups, group]);
   return (
-    <Context value={{ place, setPlace: placeStore.set, groups, toggleGroup, report: current ? loaded.report : null, failed: current && !loaded.report, savedAt: current && loaded.old && loaded.report ? loaded.report.asOf : null }}>
+    <Context value={{ place, setPlace: placeStore.set, groups, toggleGroup, report, failed: current && !loaded.report, savedAt: loaded.old && report ? report.asOf : null }}>
       {children}
     </Context>
   );
