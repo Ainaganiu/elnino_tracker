@@ -1,0 +1,97 @@
+import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
+import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
+import { generateText, isStepCount, tool } from "ai";
+import { z } from "zod";
+import { type AssistantAnswer, assistantInput, EMERGENCY_ANSWER, isEmergency, isUnsafeAnswer } from "@/lib/assistant";
+import { MY_LOCATION, placeLabel } from "@/lib/default-place";
+import { clock, coolestWindow, dayHeadline } from "@/lib/heat";
+import { getHeatReport } from "@/lib/heat-report";
+import { coolPlacesNear, type Place, searchPlaces } from "@/lib/places";
+import { takeQuota, visitorKey } from "@/lib/server/db";
+import { problem } from "@/lib/server/http";
+
+const PER_VISITOR_PER_DAY = 15;
+const PER_DAY = 200; // so one bad day cannot use up the month
+const PER_MONTH = 3000;
+
+const INSTRUCTIONS = `You help people in Nigeria stay safe in the heat. Answer in one to three short, plain sentences, in the language of the question.
+Use the tools for any temperature, time or place, and never invent one. Give general heat advice only: no diagnosis, medicines, doses or judging how ill someone is. Send health questions to a health worker, and danger signs to 112.
+When someone wants an alert, call proposeAlert. It only prepares the request, which the person then confirms.
+If the question is not about heat, weather, water, shade or this app, say what you can help with.`;
+
+async function heatFacts(place: Place) {
+  const { now, hours, days, anomaly } = await getHeatReport(place.lat, place.lon);
+  const daytime = hours.filter((h) => { const hour = Number(h.time.slice(11, 13)); return hour >= Math.max(5, now.hour) && hour <= 20; });
+  const coolest = coolestWindow(daytime);
+  return {
+    place: placeLabel(place),
+    today: dayHeadline(hours, now.hour),
+    feelsLikeNow: Math.round(now.feelsLike),
+    coolestTwoHoursLeft: coolest && `${clock(Number(coolest.start.slice(11, 13)))} to ${clock(Number(coolest.end.slice(11, 13)) + 1)}, feels like ${Math.round(coolest.peakFeelsLike)}°`,
+    degreesAboveNormal: anomaly,
+    nextDays: days.map((d) => `${d.date}: feels like up to ${Math.round(d.feelsLikeHigh)}°`),
+  };
+}
+
+/** Used when the AI is off, over its limit or unsafe, so people always get something true. */
+async function plainAnswer(place: Place): Promise<AssistantAnswer> {
+  const facts = await heatFacts(place);
+  const coolest = facts.coolestTwoHoursLeft ? ` The coolest time left today is ${facts.coolestTwoHoursLeft}.` : "";
+  return { text: `${facts.today} in ${placeLabel(place)}.${coolest} Drink water often and rest in shade.` };
+}
+
+async function askModel(question: string, place: Place, modelId: string): Promise<AssistantAnswer> {
+  const bedrock = createAmazonBedrock({ region: process.env.BEDROCK_REGION, credentialProvider: fromNodeProviderChain() });
+  let alert: AssistantAnswer["alert"];
+  const { text } = await generateText({
+    model: bedrock(modelId),
+    instructions: INSTRUCTIONS,
+    prompt: `The person's place is ${placeLabel(place)}.\nTheir question: ${question}`,
+    maxOutputTokens: 300,
+    stopWhen: isStepCount(4),
+    abortSignal: AbortSignal.timeout(20_000),
+    tools: {
+      getHeat: tool({
+        description: "Today's heat, the coolest hours left today and the next days. Leave town out for the person's own place.",
+        inputSchema: z.object({ town: z.string().max(80).optional() }),
+        execute: async ({ town }) => {
+          const where = town ? (await searchPlaces(town, 1))[0] : place;
+          return where ? heatFacts(where) : { error: "Town not found" };
+        },
+      }),
+      findCoolPlaces: tool({
+        description: "The nearest parks, libraries, malls and water points to the person's place, from OpenStreetMap. Opening hours are not known.",
+        inputSchema: z.object({}),
+        execute: async () => coolPlacesNear(place.lat, place.lon, 15, 6).map(({ name, kind, km }) => ({ name, kind, km })),
+      }),
+      proposeAlert: tool({
+        description: "Prepares a WhatsApp heat alert for the person to confirm. Saves nothing.",
+        inputSchema: z.object({ town: z.string().max(80).optional(), feelsLike: z.number().int().min(30).max(55).default(39) }),
+        execute: async ({ town, feelsLike }) => {
+          if (!town && place.name === MY_LOCATION) return { error: "Ask which town the alert is for." };
+          alert = { place: town ?? place.name, threshold: feelsLike };
+          return { prepared: alert, note: "Ask the person to confirm below." };
+        },
+      }),
+    },
+  });
+  return text.trim() && !isUnsafeAnswer(text) ? { text: text.trim(), alert } : plainAnswer(place);
+}
+
+export async function POST(request: Request) {
+  const input = assistantInput.safeParse(await request.json().catch(() => null));
+  if (!input.success) return problem(400, "Ask a question of up to 300 characters.");
+  const { question, place } = input.data;
+  if (isEmergency(question)) return Response.json(EMERGENCY_ANSWER);
+
+  const modelId = process.env.BEDROCK_MODEL_ID;
+  try {
+    // Quotas fail closed: with no database to count in, the AI is not called.
+    const allowed = modelId && process.env.ASSISTANT_AI !== "off"
+      && (await takeQuota(`ai:${visitorKey(request)}`, PER_VISITOR_PER_DAY)) && (await takeQuota("ai:day", PER_DAY)) && (await takeQuota("ai:all", PER_MONTH, "month"));
+    if (allowed) return Response.json(await askModel(question, place, modelId));
+  } catch (error) {
+    console.error("Assistant:", error instanceof Error ? error.message : error);
+  }
+  return plainAnswer(place).then((a) => Response.json(a), () => problem(503, "I cannot check the heat right now. Try again in a few minutes."));
+}

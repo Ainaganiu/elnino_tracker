@@ -1,0 +1,162 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: One-time setup for the Heatwave tracker - app role, GitHub deploy role, WhatsApp events and a budget alarm.
+
+Parameters:
+  AppName: { Type: String, Default: heatwave-tracker }
+  Repository: { Type: String, Default: Ainaganiu/elnino_tracker, Description: GitHub owner/repo that may deploy }
+  ExistingGitHubProviderArn:
+    Type: String
+    Default: ""
+    Description: Leave empty unless this account already has the GitHub OIDC provider
+  BudgetEmail: { Type: String, NoEcho: true, Description: Where budget warnings go }
+  MonthlyBudgetUsd: { Type: Number, Default: 10 }
+  AppUrl:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^https://[^/]+$"
+    Description: Live address with no slash at the end. Leave empty until the first deployment.
+
+Conditions:
+  CreateProvider: !Equals [!Ref ExistingGitHubProviderArn, ""]
+  HasAppUrl: !Not [!Equals [!Ref AppUrl, ""]]
+
+Resources:
+  # What the running app may do. Nothing else in the account is reachable from it.
+  AppRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: amplifygen3.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/production
+      Policies:
+        - PolicyName: app
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: PushLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource:
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/amplifygen3/${AppName}/build:log-stream:*
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/amplifygen3/${AppName}/production/runtime-logs.local:log-stream:*
+              - Sid: CreateLogGroups
+                Effect: Allow
+                Action: logs:CreateLogGroup
+                Resource:
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/amplifygen3/${AppName}/build:*
+                  - !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/amplifygen3/${AppName}/production/runtime-logs.local:*
+              - Sid: CacheInvalidation
+                Effect: Allow
+                Action: [amplifygen3:StartCacheRevalidation, amplifygen3:ResetCache]
+                Resource: !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/production/deployment/*
+              - Sid: BackendConnect
+                Effect: Allow
+                Action: amplifygen3:Connect
+                Resource: !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/production/branch/*
+                Condition: { StringEquals: { aws:ResourceAccount: !Ref AWS::AccountId } }
+              - Sid: BackendDatabaseToken
+                Effect: Allow
+                Action: signin:CreateOAuth2Token
+                Resource: !Sub arn:aws:signin:${AWS::Region}:${AWS::AccountId}:service-principal/amplifygen3.amazonaws.com
+              - Sid: AskOneModel
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0
+              - Sid: SendWhatsApp
+                Effect: Allow
+                Action: social-messaging:SendWhatsAppMessage
+                Resource: !Sub arn:aws:social-messaging:${AWS::Region}:${AWS::AccountId}:phone-number-id/*
+      Tags: [{ Key: project, Value: !Ref AppName }]
+
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # Only the "production" environment of this repository can use this role.
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !If [CreateProvider, !Ref GitHubProvider, !Ref ExistingGitHubProviderArn] }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${Repository}:environment:production
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Every Amplify action, but on this one app only: a deployment also creates uploads, builds and migrations.
+              - Sid: ThisAppOnly
+                Effect: Allow
+                Action: amplifygen3:*
+                Resource:
+                  - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}
+                  - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/*
+              - Sid: KeepAppRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt AppRole.Arn
+                Condition: { StringEquals: { iam:PassedToService: amplifygen3.amazonaws.com } }
+      Tags: [{ Key: project, Value: !Ref AppName }]
+
+  WhatsAppTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      SignatureVersion: "2"
+      Tags: [{ Key: project, Value: !Ref AppName }]
+
+  WhatsAppTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref WhatsAppTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: social-messaging.amazonaws.com }
+            Action: sns:Publish
+            Resource: !Ref WhatsAppTopic
+            Condition: { StringEquals: { aws:SourceAccount: !Ref AWS::AccountId } }
+
+  WhatsAppSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAppUrl
+    Properties:
+      TopicArn: !Ref WhatsAppTopic
+      Protocol: https
+      Endpoint: !Sub ${AppUrl}/api/whatsapp
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub ${AppName}-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUsd, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+
+Outputs:
+  AppRoleArn: { Value: !GetAtt AppRole.Arn }
+  DeployRoleArn: { Value: !GetAtt DeployRole.Arn }
+  WhatsAppTopicArn: { Value: !Ref WhatsAppTopic }
