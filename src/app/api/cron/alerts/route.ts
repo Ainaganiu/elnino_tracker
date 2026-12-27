@@ -73,6 +73,7 @@ export async function POST(request: Request) {
     // Reports are hidden the moment they expire; this removes them for good, along with old counters.
     check(await db().from("reports").delete().lt("expires_at", now.toISOString()));
     check(await db().from("usage_counters").delete().lt("period", new Date(now.getTime() - 62 * 86_400_000).toISOString().slice(0, 10)));
+    for (const kind of ["cell:%", "find:%"]) check(await db().from("usage_counters").delete().like("key", kind).lt("period", today));
     return Response.json(result, { status: result.failed ? 500 : 200 });
   }, "Alerts did not run.");
 }

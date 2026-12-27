@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import shapes from "@/data/ng-state-shapes.json";
-import type { StateHeat } from "@/lib/heat-report";
+import type { StateHeatDay } from "@/lib/heat-report";
 import { type Place, placeLabel } from "@/lib/default-place";
 import { useHeat } from "./heat-provider";
 import { ago, KIND_LABELS, REPORT_LABELS } from "./labels";
@@ -55,7 +55,21 @@ function NearYou() {
   );
 }
 
-export function MapView({ states }: { states: StateHeat[] }) {
+/** Starts from the prebuilt page, which can be from an earlier day, then loads today's readings. */
+export function MapView({ initial }: { initial: StateHeatDay }) {
+  const [{ date, states }, setDay] = useState(initial);
+  const [checked, setChecked] = useState(false);
+  useEffect(() => {
+    const request = new AbortController();
+    fetch("/api/states", { signal: request.signal })
+      .then((res) => (res.ok ? (res.json() as Promise<StateHeatDay>) : Promise.reject(new Error(String(res.status)))))
+      .then(setDay)
+      .catch(() => { if (!request.signal.aborted) setChecked(true); });
+    return () => request.abort();
+  }, []);
+  // Only after a failed refresh can the readings be from another day, and then they say so.
+  const isToday = !checked || date === new Date().toLocaleDateString("sv-SE", { timeZone: "Africa/Lagos" });
+  const when = isToday ? "Today's high" : `The high on ${new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}`;
   const { setPlace } = useHeat();
   const [picked, setPicked] = useState("Lagos");
   const list = useRef<HTMLDivElement>(null);
@@ -77,7 +91,7 @@ export function MapView({ states }: { states: StateHeat[] }) {
     <div className="enter">
       <section className="wrap flex flex-wrap gap-x-16 gap-y-10 pt-10">
         <div className="min-w-0 flex-[999_1_520px]">
-          <h1>How far from normal is today?</h1>
+          <h1>{isToday ? "How far from normal is today?" : "How far from normal was it?"}</h1>
           <svg role="img" aria-label="Map of Nigeria. Darker blue and red states are further above their normal high. The list beside it has the same states." viewBox="0 0 720 575" className="mt-6 block w-full">
             {drawn.map((s) => (
               <path key={s.state} d={(shapes as Record<string, string>)[s.state]} fill={colorOf(s.anomaly)} onClick={() => setPicked(s.state)}
@@ -92,7 +106,7 @@ export function MapView({ states }: { states: StateHeat[] }) {
           <div aria-live="polite">
             <h2 className="!text-[34px]">{nameOf(chosen.state)}</h2>
             <div className="huge my-4 text-[124px]" style={{ color: chosen.anomaly >= 3 ? "var(--danger)" : "var(--blue)" }}>{Math.round(chosen.high)}°</div>
-            <p>Today&apos;s high in {chosen.city}, {gap}° {chosen.anomaly >= 0 ? "above" : "below"} normal.</p>
+            <p>{when} in {chosen.city}, {gap}° {chosen.anomaly >= 0 ? "above" : "below"} normal.</p>
           </div>
           <a href="#near" className="button button-main mt-5" onClick={() => setPlace({ name: `${chosen.city}, ${nameOf(chosen.state)}`, lat: chosen.lat, lon: chosen.lon })}>See places in {chosen.city}</a>
           <div ref={list} className="relative mt-7 grid max-h-[340px] grid-cols-2 gap-x-4 gap-y-0.5 overflow-y-auto p-1.5">

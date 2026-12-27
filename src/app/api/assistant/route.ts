@@ -2,11 +2,12 @@ import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { generateText, isStepCount, tool } from "ai";
 import { z } from "zod";
+import { ALERT_MAX, ALERT_MIN } from "@/lib/alert-request";
 import { type AssistantAnswer, assistantInput, EMERGENCY_ANSWER, isEmergency, isUnsafeAnswer } from "@/lib/assistant";
 import { MY_LOCATION, placeLabel } from "@/lib/default-place";
 import { clock, coolestWindow, dayHeadline } from "@/lib/heat";
-import { getHeatReport } from "@/lib/heat-report";
-import { coolPlacesNear, type Place, searchPlaces } from "@/lib/places";
+import { coolPlacesNear, type Place } from "@/lib/places";
+import { heatForVisitor, searchForVisitor } from "@/lib/server/allowance";
 import { takeQuota, visitorKey } from "@/lib/server/db";
 import { problem } from "@/lib/server/http";
 
@@ -19,8 +20,8 @@ Use the tools for any temperature, time or place, and never invent one. Give gen
 When someone wants an alert, call proposeAlert. It only prepares the request, which the person then confirms.
 If the question is not about heat, weather, water, shade or this app, say what you can help with.`;
 
-async function heatFacts(place: Place) {
-  const { now, hours, days, anomaly } = await getHeatReport(place.lat, place.lon);
+async function heatFacts(request: Request, place: Place) {
+  const { now, hours, days, anomaly } = await heatForVisitor(request, place.lat, place.lon);
   const daytime = hours.filter((h) => { const hour = Number(h.time.slice(11, 13)); return hour >= Math.max(5, now.hour) && hour <= 20; });
   const coolest = coolestWindow(daytime);
   return {
@@ -34,13 +35,13 @@ async function heatFacts(place: Place) {
 }
 
 /** Used when the AI is off, over its limit or unsafe, so people always get something true. */
-async function plainAnswer(place: Place): Promise<AssistantAnswer> {
-  const facts = await heatFacts(place);
+async function plainAnswer(request: Request, place: Place): Promise<AssistantAnswer> {
+  const facts = await heatFacts(request, place);
   const coolest = facts.coolestTwoHoursLeft ? ` The coolest time left today is ${facts.coolestTwoHoursLeft}.` : "";
   return { text: `${facts.today} in ${placeLabel(place)}.${coolest} Drink water often and rest in shade.` };
 }
 
-async function askModel(question: string, place: Place, modelId: string): Promise<AssistantAnswer> {
+async function askModel(request: Request, question: string, place: Place, modelId: string): Promise<AssistantAnswer> {
   const bedrock = createAmazonBedrock({ region: process.env.BEDROCK_REGION, credentialProvider: fromNodeProviderChain() });
   let alert: AssistantAnswer["alert"];
   const { text } = await generateText({
@@ -55,8 +56,8 @@ async function askModel(question: string, place: Place, modelId: string): Promis
         description: "Today's heat, the coolest hours left today and the next days. Leave town out for the person's own place.",
         inputSchema: z.object({ town: z.string().max(80).optional() }),
         execute: async ({ town }) => {
-          const where = town ? (await searchPlaces(town, 1))[0] : place;
-          return where ? heatFacts(where) : { error: "Town not found" };
+          const where = town ? (await searchForVisitor(request, town, 1))[0] : place;
+          return where ? heatFacts(request, where) : { error: "Town not found" };
         },
       }),
       findCoolPlaces: tool({
@@ -66,7 +67,7 @@ async function askModel(question: string, place: Place, modelId: string): Promis
       }),
       proposeAlert: tool({
         description: "Prepares a WhatsApp heat alert for the person to confirm. Saves nothing.",
-        inputSchema: z.object({ town: z.string().max(80).optional(), feelsLike: z.number().int().min(30).max(55).default(39) }),
+        inputSchema: z.object({ town: z.string().max(80).optional(), feelsLike: z.number().int().min(ALERT_MIN).max(ALERT_MAX).default(39) }),
         execute: async ({ town, feelsLike }) => {
           if (!town && place.name === MY_LOCATION) return { error: "Ask which town the alert is for." };
           alert = { place: town ?? place.name, threshold: feelsLike };
@@ -75,7 +76,7 @@ async function askModel(question: string, place: Place, modelId: string): Promis
       }),
     },
   });
-  return text.trim() && !isUnsafeAnswer(text) ? { text: text.trim(), alert } : plainAnswer(place);
+  return text.trim() && !isUnsafeAnswer(text) ? { text: text.trim(), alert } : plainAnswer(request, place);
 }
 
 export async function POST(request: Request) {
@@ -89,9 +90,9 @@ export async function POST(request: Request) {
     // Quotas fail closed: with no database to count in, the AI is not called.
     const allowed = modelId && process.env.ASSISTANT_AI !== "off"
       && (await takeQuota(`ai:${visitorKey(request)}`, PER_VISITOR_PER_DAY)) && (await takeQuota("ai:day", PER_DAY)) && (await takeQuota("ai:all", PER_MONTH, "month"));
-    if (allowed) return Response.json(await askModel(question, place, modelId));
+    if (allowed) return Response.json(await askModel(request, question, place, modelId));
   } catch (error) {
     console.error("Assistant:", error instanceof Error ? error.message : error);
   }
-  return plainAnswer(place).then((a) => Response.json(a), () => problem(503, "I cannot check the heat right now. Try again in a few minutes."));
+  return plainAnswer(request, place).then((a) => Response.json(a), () => problem(503, "I cannot check the heat right now. Try again in a few minutes."));
 }

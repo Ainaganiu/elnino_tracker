@@ -1,5 +1,6 @@
 import { createVerify } from "node:crypto";
 import { z } from "zod";
+import { ALERT_MAX, ALERT_MIN } from "./alert-request.ts";
 
 export type Command =
   | { kind: "subscribe"; place: string; threshold: number }
@@ -11,7 +12,7 @@ export function parseCommand(text: string): Command {
   const match = /alert me in (.{2,80}?) when it (?:will feel|feels) like (\d{2})/i.exec(text);
   if (!match) return { kind: "help" };
   const threshold = Number(match[2]);
-  return threshold >= 30 && threshold <= 55 ? { kind: "subscribe", place: match[1].trim(), threshold } : { kind: "help" };
+  return threshold >= ALERT_MIN && threshold <= ALERT_MAX ? { kind: "subscribe", place: match[1].trim(), threshold } : { kind: "help" };
 }
 
 export interface InboundText { id: string; from: string; text: string }

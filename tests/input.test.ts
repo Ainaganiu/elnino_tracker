@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { test } from "node:test";
-import { alertRequest } from "../src/lib/alert-request.ts";
+import { ALERT_MAX, ALERT_MIN, alertRequest } from "../src/lib/alert-request.ts";
 import { clock, dayHeadline } from "../src/lib/heat.ts";
-import { coolPlacesNear } from "../src/lib/places.ts";
+import { cleanSearch, coolPlacesNear } from "../src/lib/places.ts";
 import { cleanNote, reportInput } from "../src/lib/report-input.ts";
 import { hasValidSignature, inboundTexts, isSnsUrl, parseCommand, type SnsEnvelope } from "../src/lib/whatsapp.ts";
 import { isNearNigeria, networkOf } from "../src/lib/visitor.ts";
@@ -13,7 +13,10 @@ const day = (at: Record<number, number>) => Array.from({ length: 24 }, (_, h) =>
 test("the headline names the worst hours, and changes once they pass", () => {
   const hot = day({ 11: 35, 12: 40, 13: 39, 14: 35 });
   assert.equal(dayHeadline(hot, 8), "Stay out of the sun from noon to 2 pm");
-  assert.equal(dayHeadline(hot, 14), "The worst of today's heat has passed");
+  assert.equal(dayHeadline(hot, 13), "Stay out of the sun until 2 pm");
+  assert.equal(dayHeadline(hot, 14), "Take it slow until 3 pm");
+  assert.equal(dayHeadline(hot, 15), "The worst of today's heat has passed");
+  assert.equal(dayHeadline(day({ 12: 46, 13: 46, 14: 44, 15: 44 }), 14), "Stay out of the sun until 4 pm");
   assert.equal(dayHeadline(day({}), 8), "Fine to be outside all day");
   assert.equal(dayHeadline(day({ 12: 47 }), 8), "Extreme heat: stay indoors from noon to 1 pm");
   assert.equal(dayHeadline(Array(24).fill({ time: "", feelsLike: 34 }), 8), "Take it slow all day");
@@ -23,6 +26,7 @@ test("the message the site writes is understood when it comes back", () => {
   assert.deepEqual(parseCommand(alertRequest("Ikeja, Lagos", 39)), { kind: "subscribe", place: "Ikeja, Lagos", threshold: 39 });
   assert.deepEqual(parseCommand(" STOP "), { kind: "stop" });
   assert.deepEqual(parseCommand("hello"), { kind: "help" });
+  assert.deepEqual([ALERT_MIN, ALERT_MAX].map((t) => parseCommand(alertRequest("Jos", t)).kind), ["subscribe", "subscribe"]);
   assert.deepEqual(parseCommand("Alert me in Kano when it feels like 99"), { kind: "help" });
 });
 test("inbound text is read from the nested WhatsApp event, and receipts are ignored", () => {
@@ -47,6 +51,8 @@ test("only genuine Amazon SNS addresses and signatures are accepted", () => {
 test("report notes lose links and phone numbers but keep ordinary numbers", () => {
   assert.equal(cleanNote("Call +234 801 234 5678 or  www.x.test/a"), "Call [number removed] or [link removed]");
   assert.equal(cleanNote("No light since 9 am, 40 degrees on 12 streets"), "No light since 9 am, 40 degrees on 12 streets");
+  for (const note of ["0803 - 123 - 4567", "0803/123/4567", "(0803) 123-4567", "27/12/2026 08031234567", "0803.12.34.567", "0803-12-11-2026", "0803 12.34 567", "evil.com/x", "a.b@mail.com", "t.me/abc"]) assert.match(cleanNote(note), /^\[(number|link) removed\]$/, note);
+  for (const note of ["No light since 27-12-2026", "Since 2026-12-27", "Out since 27/12/2026. No water", "3 days now.No water", "No light since 27/12/2026 9am", "No water 9.00-11.30", "Off 27/12/2026 - 28/12/2026"]) assert.equal(cleanNote(note), note);
   assert.equal(reportInput.safeParse({ category: "power_outage", lat: 6, lon: 3, website: "spam" }).success, false);
 });
 test("cool places come back nearest first and within range", () => {
@@ -61,4 +67,10 @@ test("visitors are counted by network, so one IPv6 customer is one visitor", () 
   assert.equal(networkOf("::ffff:203.0.113.9"), "203.0.113.9");
   assert.equal(networkOf("203.0.113.9"), "203.0.113.9");
   assert.deepEqual([isNearNigeria(6.6, 3.35), isNearNigeria(13.06, 5.24), isNearNigeria(51.5, -0.12)], [true, true, false]);
+});
+test("searches keep town names and lose hidden characters", () => {
+  assert.equal(cleanSearch("  Birnin   Kebbi, Kebbi "), "birnin kebbi, kebbi");
+  assert.equal(cleanSearch("Ọ̀yọ́"), "Ọ̀yọ́".normalize("NFC").toLowerCase());
+  assert.equal(cleanSearch("a\u0000b\u200b1\n"), "a b 1");
+  assert.ok(cleanSearch("x".repeat(500)).length <= 80);
 });

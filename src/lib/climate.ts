@@ -34,10 +34,22 @@ export function monthlyNormals(daily: Record<string, number>): number[] {
 const NEARBY_KM = 60;
 const THIRTY_DAYS = 30 * 24 * 3600;
 
-/** 1991-2020 average highs: prebuilt near Nigeria's state capitals, otherwise worked out from NASA POWER. */
+/**
+ * 1991-2020 average highs: prebuilt near Nigeria's state capitals, otherwise worked out from NASA POWER.
+ * NASA's highs run differently from Open-Meteo's, which the app shows. The prebuilt averages already allow for that,
+ * so the nearest capital's allowance (its prebuilt average minus NASA's own) is applied here too.
+ */
 export async function getNormals(lat: number, lon: number): Promise<number[]> {
-  const nearest = nearestPlace(lat, lon);
-  if (nearest.km <= NEARBY_KM) return nearest.place.normals;
+  const { place, km } = nearestPlace(lat, lon);
+  if (km <= NEARBY_KM) return place.normals;
+  const [here, capital] = await Promise.all([nasaNormals(lat, lon), nasaNormals(place.lat, place.lon)]);
+  return applyShift(here, capital, place.normals);
+}
+
+export const applyShift = (nasaHere: number[], nasaCapital: number[], adjustedCapital: number[]) =>
+  nasaHere.map((value, m) => Math.round((value + adjustedCapital[m] - nasaCapital[m]) * 10) / 10);
+
+async function nasaNormals(lat: number, lon: number): Promise<number[]> {
   // NASA's grid is about 50 km, so one decimal loses nothing and lets neighbours share the cache.
   const url = `https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M_MAX&community=AG&format=JSON&start=19910101&end=20201231&latitude=${lat.toFixed(1)}&longitude=${lon.toFixed(1)}`;
   const res = await fetch(url, { next: { revalidate: THIRTY_DAYS }, signal: AbortSignal.timeout(15_000) });

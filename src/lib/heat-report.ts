@@ -1,6 +1,6 @@
 import { anomaly, type HourReading } from "./heat.ts";
 import { getNormals, NIGERIAN_PLACES } from "./climate.ts";
-import { type Day, type Forecast, getForecast } from "./weather.ts";
+import { type Day, type Forecast, getForecast, localTime } from "./weather.ts";
 
 export interface HeatReport {
   source: Forecast["source"];
@@ -9,12 +9,6 @@ export interface HeatReport {
   hours: HourReading[]; // today, from midnight
   days: Day[]; // today first
   anomaly: number | null; // today's high against the 1991-2020 average for the month
-}
-
-/** The date and hour on the wall clock in a time zone. */
-export function localTime(timezone: string, at: Date): { date: string; hour: number } {
-  const text = at.toLocaleString("sv-SE", { timeZone: timezone }); // "2026-12-27 09:05:00"
-  return { date: text.slice(0, 10), hour: Number(text.slice(11, 13)) };
 }
 
 /**
@@ -43,20 +37,26 @@ export async function getHeatReport(lat: number, lon: number): Promise<HeatRepor
 }
 
 export interface StateHeat { state: string; city: string; lat: number; lon: number; high: number; anomaly: number }
+export interface StateHeatDay { date: string; states: StateHeat[] }
 
 /** Today's high in every state capital, in one request. Two days are asked for so that a cached answer still holds today. */
-export async function getStateHeat(): Promise<StateHeat[]> {
+export async function getStateHeat(): Promise<StateHeatDay> {
   const query = new URLSearchParams({
     latitude: NIGERIAN_PLACES.map((p) => p.lat).join(), longitude: NIGERIAN_PLACES.map((p) => p.lon).join(),
     daily: "temperature_2m_max", forecast_days: "2", timezone: "Africa/Lagos",
   });
-  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`Open-Meteo answered ${res.status}`);
-  const cities = (await res.json()) as { daily: { time: string[]; temperature_2m_max: number[] } }[];
+  const load = async (revalidate: number) => {
+    const res = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { next: { revalidate }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`Open-Meteo answered ${res.status}`);
+    return (await res.json()) as { daily: { time: string[]; temperature_2m_max: number[] } }[];
+  };
   const { date } = localTime("Africa/Lagos", new Date());
-  return NIGERIAN_PLACES.map(({ name, state, lat, lon, normals }, i) => {
+  let cities = await load(3600);
+  if (!cities[0].daily.time.includes(date)) cities = await load(0); // the cache can hand back an entry of any age
+  const states = NIGERIAN_PLACES.map(({ name, state, lat, lon, normals }, i) => {
     const high = cities[i].daily.temperature_2m_max[cities[i].daily.time.indexOf(date)];
     if (high === undefined) throw new Error(`No high for ${name} on ${date}`);
     return { state, city: name, lat, lon, high, anomaly: anomaly(high, date, normals) };
   }).sort((a, b) => a.state.localeCompare(b.state));
+  return { date, states };
 }

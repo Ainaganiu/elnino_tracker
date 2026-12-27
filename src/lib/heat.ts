@@ -73,15 +73,15 @@ export function clock(hour: number): string {
 
 const SEVERITY: readonly RiskLevel[] = ["low", "moderate", "high", "extreme"];
 
-/** One plain sentence for the day. `hours` holds the 24 readings from midnight; `now` is the current hour. */
+/** One plain sentence about the rest of the day. `hours` holds the 24 readings from midnight; `now` is the current hour. */
 export function dayHeadline(hours: readonly HourReading[], now: number, groups: readonly HealthGroup[] = []): string {
   const levels = hours.map((h) => SEVERITY.indexOf(riskLevel(h.feelsLike, groups)));
-  const worst = Math.max(...levels);
+  const worst = Math.max(...levels.slice(now));
+  if (worst === 0) return levels.some((l) => l > 0) ? "The worst of today's heat has passed" : "Fine to be outside all day";
+  const from = levels.indexOf(worst, now);
   const until = levels.lastIndexOf(worst) + 1;
-  if (worst === 0) return "Fine to be outside all day";
-  if (now >= until) return "The worst of today's heat has passed";
-  const from = levels.indexOf(worst);
-  const span = from === 0 && until === 24 ? "all day" : `from ${clock(from)} to ${clock(until)}`;
+  const allDay = until === 24 && levels.indexOf(worst) === 0;
+  const span = allDay ? "all day" : from === now ? `until ${clock(until)}` : `from ${clock(from)} to ${clock(until)}`;
   if (worst === 1) return `Take it slow ${span}`;
   return worst === 2 ? `Stay out of the sun ${span}` : `Extreme heat: stay indoors ${span}`;
 }

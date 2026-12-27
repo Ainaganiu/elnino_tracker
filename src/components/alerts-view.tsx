@@ -2,13 +2,11 @@
 
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { alertRequest } from "@/lib/alert-request";
+import { ALERT_MAX, ALERT_MIN, alertRequest } from "@/lib/alert-request";
 import { MY_LOCATION } from "@/lib/default-place";
 import { riskLevel } from "@/lib/heat";
 import { useHeat } from "./heat-provider";
 import { LEVELS } from "./levels";
-
-const MIN = 32, MAX = 50;
 
 /** Starts again when the assistant sends someone here with a new place or temperature. */
 export function AlertsView({ number }: { number: string | null }) {
@@ -20,7 +18,7 @@ function AlertForm({ number, params }: { number: string | null; params: URLSearc
   const { place } = useHeat();
   const asked = Number(params.get("limit"));
   const [town, setTown] = useState<string | null>(params.get("place"));
-  const [limit, setLimit] = useState(asked >= MIN && asked <= MAX ? asked : 39);
+  const [limit, setLimit] = useState(asked >= ALERT_MIN && asked <= ALERT_MAX ? asked : 39);
   const name = town ?? (place.name === MY_LOCATION ? "" : place.name);
   const message = alertRequest(name.trim() || "your town", limit);
   const ready = number && name.trim().length > 1;
@@ -33,7 +31,7 @@ function AlertForm({ number, params }: { number: string | null; params: URLSearc
         </label>
         <label className="font-semibold">Message me when it will feel like
           <output className="huge mt-5 mb-3 block text-[132px]" style={{ color: LEVELS[riskLevel(limit)].color }}>{limit}°</output>
-          <input type="range" min={MIN} max={MAX} value={limit} onChange={(e) => setLimit(Number(e.target.value))} aria-valuetext={`${limit} degrees. ${LEVELS[riskLevel(limit)].label}`} className="h-11 w-full accent-blue" />
+          <input type="range" min={ALERT_MIN} max={ALERT_MAX} value={limit} onChange={(e) => setLimit(Number(e.target.value))} aria-valuetext={`${limit} degrees. ${LEVELS[riskLevel(limit)].label}`} className="h-11 w-full accent-blue" />
         </label>
         <p className="max-w-[84%] self-end rounded-[22px] rounded-br-[4px] bg-blue px-5 py-3.5 text-white">{message}</p>
         {ready

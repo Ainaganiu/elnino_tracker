@@ -74,9 +74,29 @@ async function getJson(url: string, revalidate: number): Promise<unknown> {
 }
 
 const ONE_HOUR = 3600;
+const TOO_OLD = 3 * ONE_HOUR * 1000;
+
+/** The date and hour on the wall clock in a time zone. */
+export function localTime(timezone: string, at: Date): { date: string; hour: number } {
+  const text = at.toLocaleString("sv-SE", { timeZone: timezone }); // "2026-12-27 09:05:00"
+  return { date: text.slice(0, 10), hour: Number(text.slice(11, 13)) };
+}
+
+/** How long ago a forecast was made, in milliseconds. */
+export function forecastAge(forecast: Forecast, at: Date): number {
+  const { date, hour } = localTime(forecast.timezone, at);
+  return Date.parse(`${date}T${String(hour).padStart(2, "0")}:00Z`) - Date.parse(`${forecast.current.time.slice(0, 13)}:00Z`);
+}
+
+/** The forecast for a place. The cache may hand back an entry of any age, so an old one is fetched again. */
+export async function getForecast(lat: number, lon: number, maxAge = ONE_HOUR): Promise<Forecast> {
+  const forecast = await loadForecast(lat, lon, maxAge);
+  if (maxAge === 0 || forecastAge(forecast, new Date()) < TOO_OLD) return forecast;
+  return loadForecast(lat, lon, 0).catch(() => forecast); // an older forecast for today beats none
+}
 
 /** Seven days from Open-Meteo, or up to three from WeatherAPI.com when Open-Meteo fails and a key is set. A `maxAge` of 0 skips the cache. */
-export async function getForecast(lat: number, lon: number, maxAge = ONE_HOUR): Promise<Forecast> {
+async function loadForecast(lat: number, lon: number, maxAge: number): Promise<Forecast> {
   const query = new URLSearchParams({
     latitude: lat.toFixed(2), longitude: lon.toFixed(2), timezone: "auto", forecast_days: "7",
     current: "temperature_2m,relative_humidity_2m,apparent_temperature",

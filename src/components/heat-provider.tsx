@@ -26,6 +26,7 @@ export function useHeat(): HeatContext {
   return value;
 }
 
+const REFRESH_AFTER = 15 * 60 * 1000;
 const STILL_USEFUL = 2 * 3600 * 1000;
 const keyOf = (place: Place) => `${place.lat},${place.lon}`;
 
@@ -35,6 +36,20 @@ export function HeatProvider({ initial, children }: { initial: HeatReport | null
   const [loaded, setLoaded] = useState<{ key: string; report: HeatReport | null }>({ key: keyOf(DEFAULT_PLACE), report: initial });
   const { lat, lon } = place;
   const key = keyOf(place);
+  const [refresh, setRefresh] = useState(0);
+
+  // An open tab asks again every 15 minutes, and as soon as someone comes back to it.
+  useEffect(() => {
+    let last = Date.now();
+    const check = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < REFRESH_AFTER) return;
+      last = Date.now();
+      setRefresh((n) => n + 1);
+    };
+    const timer = setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", check);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", check); };
+  }, []);
 
   useEffect(() => {
     const request = new AbortController();
@@ -46,7 +61,7 @@ export function HeatProvider({ initial, children }: { initial: HeatReport | null
         if (!request.signal.aborted) setLoaded((now) => (now.key === `${lat},${lon}` && now.report && Date.now() - now.report.asOf < STILL_USEFUL ? now : { key: `${lat},${lon}`, report: null }));
       });
     return () => request.abort();
-  }, [lat, lon]);
+  }, [lat, lon, refresh]);
 
   const current = loaded.key === key;
   const toggleGroup = (group: HealthGroup) =>
