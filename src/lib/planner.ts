@@ -27,7 +27,7 @@ export function bestSlot(today: readonly HourReading[], tomorrow: readonly HourR
     return { day, from, until: from + length, feelsLike: Math.round(best.peakFeelsLike), level: riskLevel(best.peakFeelsLike, hard ? [...groups, "outdoor_worker"] : groups) };
   };
   const order: RiskLevel[] = ["low", "moderate", "high", "extreme"];
-  const a = pick("today", today, now);
+  const a = pick("today", today, now + 1); // the hour under way may be nearly over
   const b = pick("tomorrow", tomorrow, 0);
   if (!a || !b) return a ?? b;
   return order.indexOf(b.level) < order.indexOf(a.level) ? b : a;

@@ -11,7 +11,7 @@ import { useHeat } from "./heat-provider";
 import { ago, directions, GROUP_LABELS, placeDetail, placeTip, REPORT_LABELS } from "./labels";
 import { LEVELS } from "./levels";
 import { PlacePicker } from "./place-picker";
-import { useNearby } from "./use-nearby";
+import { type Nearby, useNearby } from "./use-nearby";
 
 const StreetMap = dynamic(() => import("./street-map"), { ssr: false, loading: () => <div className="h-[min(620px,72dvh)] rounded-[28px] bg-[#eef1ff]" /> });
 
@@ -80,15 +80,16 @@ function NearYou() {
   const [moved, setMoved] = useState<{ lat: number; lon: number } | null>(null); // "Search this area"
   const at = moved ?? place;
   const { nearby, failed, reload } = useNearby(at.lat, at.lon);
-  const [last, setLast] = useState(nearby); // keeps the map on screen while the next area loads
-  if (nearby && nearby !== last) setLast(nearby);
+  const where = moved ? (nearby?.area ?? "this part of the map") : placeLabel(place);
+  // What the map and list show. It changes only once the next area has loaded, so they always belong together.
+  const [last, setLast] = useState<{ nearby: Nearby; lat: number; lon: number; where: string } | null>(null);
+  if (nearby && nearby !== last?.nearby) setLast({ nearby, lat: at.lat, lon: at.lon, where });
   const [shown, setShown] = useState<Shown[]>(["cool", "water", "medical", "reports"]);
   const [focus, setFocus] = useState<MapPlace | null>(null);
   const [all, setAll] = useState(false);
-  const places = useMemo(() => last?.places.filter((p) => shown.includes(groupOf(p.kind))) ?? NONE, [last, shown]);
-  const reports = (shown.includes("reports") && last?.reports) || NONE;
+  const places = useMemo(() => last?.nearby.places.filter((p) => shown.includes(groupOf(p.kind))) ?? NONE, [last, shown]);
+  const reports = (shown.includes("reports") && last?.nearby.reports) || NONE;
   const toggle = (group: Shown) => { setFocus(null); setAll(false); setShown((now) => (now.includes(group) ? now.filter((g) => g !== group) : [...now, group])); };
-  const where = moved ? (nearby?.area ?? "this part of the map") : placeLabel(place);
   const filters: { id: Shown; label: string; icon?: string }[] = [...GROUP_NAMES.map((id) => ({ id, ...GROUP_LABELS[id] })), { id: "reports", label: "Reports" }];
   return (
     <section id="near" className="wrap scroll-mt-6 py-20">
@@ -104,13 +105,13 @@ function NearYou() {
           </button>
         ))}
       </div>
-      {failed && <p className="mb-5">Places did not load. <button type="button" className="underline" onClick={reload}>Try again</button></p>}
+      {failed && <p className="mb-5">{last ? `The new area did not load. These places are near ${last.where}.` : "Places did not load."} <button type="button" className="underline" onClick={reload}>Try again</button></p>}
       {!last && !failed && <p>Looking for places near {where}…</p>}
       {last && (
         <div className="flex flex-wrap gap-x-14 gap-y-9">
-          <div className="min-w-0 flex-[999_1_480px]"><StreetMap lat={at.lat} lon={at.lon} places={places} reports={reports} focus={focus} onSearch={(next) => { setFocus(null); setAll(false); setMoved(next); }} /></div>
+          <div className="min-w-0 flex-[999_1_480px]"><StreetMap lat={last.lat} lon={last.lon} places={places} reports={reports} focus={focus} onSearch={(next) => { setFocus(null); setAll(false); setMoved(next); }} /></div>
           <div className="min-w-0 flex-[1_1_320px]">
-            <h3 className="display text-[28px] font-semibold" aria-live="polite">{nearby ? `Near ${where}` : "Looking…"}</h3>
+            <h3 className="display text-[28px] font-semibold" aria-live="polite">{nearby || failed ? `Near ${last.where}` : "Looking…"}</h3>
             {moved && <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => { setFocus(null); setMoved(null); }}>Back to {placeLabel(place)}</button>}
             {shown.length === 0 && <p className="mt-3">Choose what to show above.</p>}
             {GROUP_NAMES.filter((g) => shown.includes(g) && !places.some((p) => groupOf(p.kind) === g)).map((g) => <p key={g} className="mt-3">{GROUP_LABELS[g].none}</p>)}
@@ -120,7 +121,7 @@ function NearYou() {
               ))}
               {places.slice(0, all ? undefined : 8).map((p) => (
                 <li key={`${p.lat}${p.lon}${p.name}`} className="flex items-baseline justify-between gap-4 border-b border-black py-3">
-                  <button type="button" className="min-w-0 text-left" onClick={() => setFocus(p)}><strong className="font-semibold break-words hover:underline">{p.name}</strong><br />{placeDetail(p)}{placeTip(p) && <span className="block text-[15px]">{placeTip(p)}</span>}<span className="sr-only">. Show on the map</span></button>
+                  <button type="button" className="min-w-0 text-left" onClick={() => setFocus({ ...p })}><strong className="font-semibold break-words hover:underline">{p.name}</strong><br />{placeDetail(p)}{placeTip(p) && <span className="block text-[15px]">{placeTip(p)}</span>}<span className="sr-only">. Show on the map</span></button>
                   <a className="underline" href={directions(p)} target="_blank" rel="noreferrer">Directions<span className="sr-only"> to {p.name}</span></a>
                 </li>
               ))}

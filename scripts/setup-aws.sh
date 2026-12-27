@@ -17,7 +17,7 @@ APP=elnino-tracker STACK=heatwave-setup REPO=Ainaganiu/elnino_tracker
 step() { printf '\n== %s\n' "$1"; }
 stack() {
   aws cloudformation deploy --stack-name "$STACK" --template-file infra/setup.yaml --capabilities CAPABILITY_IAM \
-    --no-fail-on-empty-changeset --tags project="$APP" --parameter-overrides "$@"
+    --no-fail-on-empty-changeset --tags project="$APP" --parameter-overrides AppName="$APP" "$@"
 }
 output() { aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text | tr -d '\r'; }
 github_environment() { # name, branch allowed to use it (none: any branch)
@@ -33,7 +33,7 @@ connect() { # type, name, environments, then options used only when it is first 
   if aws amplifygen3 integration get --name "$name" >/dev/null 2>&1; then aws amplifygen3 integration connect --name "$name" --app "$APP" "${envs[@]}"
   else aws amplifygen3 integration connect "$type" --name "$name" --app "$APP" "${envs[@]}" "$@"; fi
 }
-names() { aws amplifygen3 var list --app "$APP" --env "$1" --all; } # secrets are listed without their values
+names() { aws amplifygen3 var list --app "$APP" --env "$1"; } # only those set by hand, and secrets without their values
 has() { grep -qE "(^|[^A-Z_])$2([^A-Z_]|\$)" <<<"$1"; }
 
 case "${1:-}" in
@@ -82,7 +82,9 @@ prepare)
   gh variable set DEPLOY_ROLE_ARN --repo "$REPO" --body "$(output DeployRoleArn)"
   gh variable set PREVIEW_DEPLOY_ROLE_ARN --repo "$REPO" --body "$(output PreviewDeployRoleArn)"
   step "Deploys go through GitHub Actions only, after the tests pass"
-  for e in production preview; do aws amplifygen3 env edit --app "$APP" --env "$e" --deploy-on-push disable --deploy-on-pull-request disable; done
+  if aws amplifygen3 app get --app "$APP" --output json | grep -q '"RepositoryUrl": "http'; then # a new app has no repository to deploy from
+    for e in production preview; do aws amplifygen3 env edit --app "$APP" --env "$e" --deploy-on-push disable --deploy-on-pull-request disable; done
+  fi
   step "Ready. Next: bash scripts/setup-aws.sh deploy" ;;
 deploy)
   run=$(gh run list --repo "$REPO" --workflow deploy.yml --branch main --event push --limit 1 --json databaseId --jq '.[0].databaseId' | tr -d '\r')

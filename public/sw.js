@@ -1,15 +1,20 @@
 // Keeps the public pages on the phone for weak or missing connections. Forecasts are kept by the app itself, which
 // checks their date. Nothing from /api, /team or the email links is ever kept.
 const PAGES = ["/", "/map", "/reports", "/alerts", "/first-aid"];
-const CACHE = "heatwave-2";
-const KEEP = 160;
+const CACHE = "heatwave-3";
 const PATIENCE = 6000;
 
+const filesIn = (html) => [...new Set((html.match(/\/_next\/static\/[^"'\\\s)?]+/g) ?? []))];
+
+let queue = Promise.resolve();
+/** One page at a time, so that tidying up after one never removes files that another is still saving. */
+const savePage = (path, response) => (queue = queue.catch(() => {}).then(() => save(path, response)));
+
 /** Saves a page with the scripts, styles and fonts it names. The page goes last, so a half-saved version never replaces one that works. */
-async function savePage(path, response) {
+async function save(path, response) {
   const cache = await caches.open(CACHE);
   const html = await response.clone().text();
-  const files = [...new Set(html.match(/\/_next\/static\/[^"'\\\s)]+/g) ?? [])];
+  const files = filesIn(html);
   await Promise.all(files.map(async (file) => {
     if (await cache.match(file)) return;
     const res = await fetch(file);
@@ -17,9 +22,13 @@ async function savePage(path, response) {
     await cache.put(file, res);
   }));
   await cache.put(path, response);
-  // Files from old versions pile up, so the oldest go first.
-  const old = (await cache.keys()).filter((r) => new URL(r.url).pathname.startsWith("/_next/"));
-  await Promise.all(old.slice(0, Math.max(0, old.length - KEEP)).map((r) => cache.delete(r)));
+  // Files from old versions pile up, so any that no saved page names are removed.
+  const used = new Set();
+  for (const page of PAGES) for (const file of filesIn(await (await cache.match(page))?.text() ?? "")) used.add(file);
+  for (const { url } of await cache.keys()) {
+    const file = new URL(url).pathname;
+    if (file.startsWith("/_next/") && !used.has(file)) await cache.delete(url);
+  }
 }
 
 self.addEventListener("install", (event) => {
@@ -53,5 +62,5 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== location.origin) return;
   if (request.mode === "navigate" && PAGES.includes(url.pathname)) event.respondWith(openPage(event, url.pathname));
-  else if (url.pathname.startsWith("/_next/static/")) event.respondWith(caches.match(request).then((saved) => saved ?? fetch(request)));
+  else if (url.pathname.startsWith("/_next/static/")) event.respondWith(caches.match(request, { ignoreSearch: true }).then((saved) => saved ?? fetch(request)));
 });

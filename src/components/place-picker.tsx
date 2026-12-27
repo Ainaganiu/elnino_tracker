@@ -42,7 +42,7 @@ export function PlacePicker() {
     navigator.geolocation.getCurrentPosition(
       async ({ coords }) => {
         const at = { lat: round(coords.latitude), lon: round(coords.longitude) };
-        const area = await fetch(`/api/areas?lat=${at.lat}&lon=${at.lon}`).then((res) => (res.ok ? res.json() : null)).then((json) => json?.area as string | null, () => null);
+        const area = await fetch(`/api/areas?lat=${at.lat}&lon=${at.lon}`, { signal: AbortSignal.timeout(2500) }).then((res) => (res.ok ? res.json() : null)).then((json) => json?.area as string | null, () => null);
         if (id === locating.current) choose({ name: area ? nearName(area) : MY_LOCATION, ...at });
       },
       () => { if (id === locating.current) setMessage("Your location is not available. Type your town."); },

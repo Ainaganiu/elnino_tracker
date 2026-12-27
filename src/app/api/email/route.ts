@@ -1,9 +1,9 @@
 import { emailInput } from "@/lib/email";
+import { exactTown } from "@/lib/places";
 import { searchForVisitor } from "@/lib/server/allowance";
 import { hashed, takeQuota, visitorKey } from "@/lib/server/db";
 import { sendConfirmation } from "@/lib/server/email-client";
 import { answer, problem } from "@/lib/server/http";
-import { isNearNigeria } from "@/lib/visitor";
 
 const PER_VISITOR = 5;
 const PER_ADDRESS = 2; // so nobody can fill someone else's inbox
@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   if (website) return Response.json({ ok: true }); // a hidden field that only bots fill in
   if (!process.env.EMAIL_FROM) return problem(503, "Email alerts are not open yet.");
   return answer(async () => {
-    const town = (await searchForVisitor(request, place, 10)).find((p) => isNearNigeria(p.lat, p.lon));
+    const town = exactTown(await searchForVisitor(request, place, 10), place);
     if (!town) return problem(404, `We could not find "${place}" in Nigeria. Check the spelling or try a bigger town nearby.`);
     const allowed = (await takeQuota(`mail-from:${visitorKey(request)}`, PER_VISITOR)) && (await takeQuota(`mail-to:${hashed(email)}`, PER_ADDRESS)) && (await takeQuota("mail:all", PER_DAY));
     if (!allowed) return problem(429, "Too many confirmation emails were sent today. Look for one in your inbox or spam folder, or try again tomorrow.");

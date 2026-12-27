@@ -4,6 +4,7 @@ import mapPlaces from "../data/ng-map-places.json" with { type: "json" };
 import { distanceKm, NIGERIAN_PLACES } from "./climate.ts";
 import type { Place } from "./default-place.ts";
 import { GROUP_NAMES, groupOf, KIND_LABELS, type MapPlace } from "./place-groups.ts";
+import { isNearNigeria } from "./visitor.ts";
 
 export type { Place };
 
@@ -84,7 +85,7 @@ function unique(places: Place[], limit: number): Place[] {
  * Towns matching the text, best first: places with exactly that name, Nigerian ones before others, then places that
  * only start with it. "Aba" must never quietly become Abakaliki. "Ikeja, Lagos" searches for Ikeja and prefers Lagos.
  */
-export async function searchPlaces(text: string, limit = 5): Promise<Place[]> {
+export async function searchPlaces(text: string, limit = 5, typing = false): Promise<Place[]> {
   const known = searchLocal(text, limit);
   if (known) return known;
   const [town, region] = parts(text);
@@ -105,8 +106,13 @@ export async function searchPlaces(text: string, limit = 5): Promise<Place[]> {
     .sort((a, b) => b.score - a.score);
   // Local places with exactly this name and region were returned above, so any left here are in another region.
   const starts = capitals.filter((p) => !p.exact);
-  // Someone still typing "Surul" wants Surulere, not a village abroad. A single answer must match exactly if it can.
-  const typing = limit > 1 && !region ? [...found.filter((p) => p.exact && p.score > 0), ...starts] : [];
-  const ranked = [...typing, ...found.filter((p) => p.exact), ...capitals.filter((p) => p.exact), ...starts, ...found.filter((p) => !p.exact)];
+  // Someone still typing "Surul" in the search box wants Surulere, not a village abroad.
+  const first = typing && !region ? [...found.filter((p) => p.exact && p.score > 0), ...starts] : [];
+  const ranked = [...first, ...found.filter((p) => p.exact), ...capitals.filter((p) => p.exact), ...starts, ...found.filter((p) => !p.exact)];
   return unique(ranked, limit);
 }
+
+const plain = (text: string) => text.split(",")[0].normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+
+/** The place in Nigeria with exactly the name asked for, for alerts. A near match could warn someone about the wrong town. */
+export const exactTown = (places: Place[], text: string) => places.find((p) => isNearNigeria(p.lat, p.lon) && plain(p.name) === plain(text));

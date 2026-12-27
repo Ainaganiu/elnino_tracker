@@ -19,6 +19,10 @@ test("when the cool hours have passed, tomorrow wins if it is safer", () => {
   assert.deepEqual(bestSlot(today, tomorrow, 10, "market", 1), { day: "tomorrow", from: 6, until: 7, feelsLike: 29, level: "low" });
   assert.equal(bestSlot(today, day("2026-12-28", 41), 10, "market", 1)?.day, "today", "not when tomorrow is worse");
 });
+test("an hour already under way is not offered", () => {
+  assert.equal(bestSlot(today, [], 7, "market", 1)?.from, 8);
+  assert.equal(bestSlot(today, [], 18, "market", 1), null, "at 6:55 pm the 6 pm hour is nearly over");
+});
 test("late in the evening only tomorrow is left, and nothing without its forecast", () => {
   assert.equal(bestSlot(today, tomorrow, 21, "market", 1)?.day, "tomorrow");
   assert.equal(bestSlot(today, [], 21, "market", 1), null);
