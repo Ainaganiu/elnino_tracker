@@ -15,6 +15,7 @@ interface Props extends Point {
   places: MapPlace[];
   reports: Report[];
   focus: MapPlace | null; // chosen in the list
+  recentre: number;
   onSearch: (at: Point) => void;
 }
 
@@ -60,7 +61,7 @@ function pinImage({ color, icon }: { color: string; icon: string }): ImageData {
 }
 
 /** Street map. Nearby pins join into numbered circles; reports are red and never hidden in one. The same places are listed as text beside it. */
-export default function StreetMap({ lat, lon, places, reports, focus, onSearch }: Props) {
+export default function StreetMap({ lat, lon, places, reports, focus, recentre, onSearch }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const ref = useRef<MapLibre | null>(null);
   const [ready, setReady] = useState(false);
@@ -137,7 +138,7 @@ export default function StreetMap({ lat, lon, places, reports, focus, onSearch }
     const byHand = (e: { originalEvent?: unknown }) => { if (e.originalEvent) check(); };
     map.on("moveend", byHand);
     return () => { map.off("moveend", byHand); setMoved(null); };
-  }, [ready, lat, lon]);
+  }, [ready, lat, lon, recentre]);
 
   useEffect(() => {
     const map = ref.current;
@@ -150,7 +151,7 @@ export default function StreetMap({ lat, lon, places, reports, focus, onSearch }
   return (
     <div className="relative">
       <div ref={box} role="region" aria-label="Street map" className="h-[min(620px,72dvh)] w-full overflow-hidden rounded-[28px] bg-[#eef1ff]" />
-      {moved && <button type="button" onClick={() => onSearch(moved)} className="button button-main enter absolute top-4 left-4 z-10">Search this area</button>}
+      {moved && <button type="button" onClick={() => { setMoved(null); onSearch(moved); }} className="button button-main enter absolute top-4 left-4 z-10">Search this area</button>}
     </div>
   );
 }

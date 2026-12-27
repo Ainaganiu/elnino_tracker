@@ -40,7 +40,22 @@ self.addEventListener("install", (event) => {
 });
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name);
+    const cache = await caches.open(CACHE);
+    for (const name of await caches.keys()) {
+      if (name === CACHE) continue;
+      // A page that could not be fetched for this version, on a weak connection, is carried over with its files.
+      const old = await caches.open(name);
+      for (const page of PAGES) {
+        const saved = await old.match(page);
+        if (!saved || await cache.match(page)) continue;
+        for (const file of filesIn(await saved.clone().text())) {
+          const res = await old.match(file);
+          if (res) await cache.put(file, res);
+        }
+        await cache.put(page, saved);
+      }
+      await caches.delete(name);
+    }
     await self.clients.claim();
   })());
 });

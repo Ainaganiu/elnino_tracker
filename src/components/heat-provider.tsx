@@ -29,6 +29,7 @@ export function useHeat(): HeatContext {
 }
 
 const REFRESH_AFTER = 15 * 60 * 1000;
+const dayOf = (at: number) => localTime("Africa/Lagos", new Date(at)).date;
 const keyOf = (place: Place) => `${place.lat},${place.lon}`;
 
 const SAVED = "last-forecast";
@@ -52,11 +53,11 @@ export function HeatProvider({ initial, children }: { initial: HeatReport | null
   const key = keyOf(place);
   const [refresh, setRefresh] = useState(0);
 
-  // An open tab asks again every 15 minutes, and as soon as someone comes back to it.
+  // An open tab asks again every 15 minutes, when a new day starts, and as soon as someone comes back to it.
   useEffect(() => {
     let last = Date.now();
     const check = () => {
-      if (document.visibilityState !== "visible" || Date.now() - last < REFRESH_AFTER) return;
+      if (document.visibilityState !== "visible" || (Date.now() - last < REFRESH_AFTER && dayOf(last) === dayOf(Date.now()))) return;
       last = Date.now();
       setRefresh((n) => n + 1);
     };
