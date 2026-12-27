@@ -184,12 +184,15 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              # Every Amplify action, but on this one app only: a deployment also creates uploads, builds and migrations.
-              - Sid: ThisAppOnly
+              # On the app itself, only reading and starting deployments. Editing the app could remove every database.
+              - Sid: StartDeployments
+                Effect: Allow
+                Action: [amplifygen3:Get*, amplifygen3:List*, amplifygen3:Create*, amplifygen3:Start*]
+                Resource: !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}
+              - Sid: PreviewOnly
                 Effect: Allow
                 Action: amplifygen3:*
                 Resource:
-                  - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}
                   - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/preview
                   - !Sub arn:aws:amplifygen3:${AWS::Region}:${AWS::AccountId}:app/${AppName}/environment/preview/*
               - Sid: NeverProduction

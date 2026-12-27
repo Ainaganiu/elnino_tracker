@@ -1,7 +1,7 @@
 name: Test and deploy
 on:
   push: { branches: [main] }
-  pull_request:
+  pull_request: { types: [opened, synchronize, reopened, labeled] }
 
 permissions: { contents: read }
 
@@ -20,12 +20,14 @@ jobs:
 
   deploy:
     needs: test
-    # Turned on by the variables that scripts/setup-aws.sh sets. Pushes to main go to production. Pull requests from this
-    # repository get a preview with its own database; those from forks never do.
+    # Turned on by the variables that scripts/setup-aws.sh sets. Pushes to main go to production. A pull request gets a
+    # preview only with the "preview" label, because the preview database uses the same free monthly allowance as the
+    # live one. All previews share that database. Pull requests from forks never get one.
     if: >-
       (github.event_name == 'push' && vars.DEPLOY_ROLE_ARN != '') ||
       (github.event_name == 'pull_request' && vars.PREVIEW_DEPLOY_ROLE_ARN != ''
-      && github.event.pull_request.head.repo.full_name == github.repository)
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && contains(github.event.pull_request.labels.*.name, 'preview'))
     runs-on: ubuntu-latest
     environment: ${{ github.event_name == 'push' && 'production' || 'preview' }}
     concurrency: { group: "${{ github.event_name == 'push' && 'production' || 'preview' }}" }
@@ -50,4 +52,5 @@ jobs:
         run: |
           set -o pipefail
           aws amplifygen3 deploy -e "$TARGET" | tee "$RUNNER_TEMP/deploy.log"
-          { echo "### $TARGET"; grep -o 'https://[^ ]*' "$RUNNER_TEMP/deploy.log" | sort -u || true; } >> "$GITHUB_STEP_SUMMARY"
+          # "Visit" is the environment's address. "Deployment URL" always shows this exact version.
+          { echo "### $TARGET"; grep -E 'Visit:' "$RUNNER_TEMP/deploy.log"; aws amplifygen3 deployment get -e "$TARGET" | grep 'Deployment URL'; } >> "$GITHUB_STEP_SUMMARY" || true

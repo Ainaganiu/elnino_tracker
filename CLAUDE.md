@@ -72,6 +72,7 @@ Four criteria, 25% each: technical innovation and originality (also the tie-brea
 - This is an Amplify **Gen 3** app (`amplify.jsonc`, `aws amplifygen3`). Load the `aws-core:aws-amplify` skill before Amplify work. Don't use Gen 2 tools (`ampx`, `defineAuth`, Cognito, DynamoDB).
 - Region: `eu-west-2`, for the app and Bedrock.
 - Deploys run through GitHub Actions. The user runs any step that creates AWS resources.
+- Previews are only for pull requests labelled `preview`. The preview database uses the live site's free allowance, so end previews after use (`scripts/setup-aws.sh end-previews`).
 - Docker isn't installed on the main dev machine, so `aws amplifygen3 local run` doesn't work there. `tests/schema.test.ts` runs the migrations on an in-process Postgres instead.
 - Schema changes are new files in `migrations/`, each with its reversal in `db/rollback/`. Once a migration has been deployed, never edit it.
 

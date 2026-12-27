@@ -5,6 +5,8 @@
 #   bash scripts/setup-aws.sh live https://your-address turns on the evening alerts and WhatsApp messages
 #   bash scripts/setup-aws.sh moderator you@example.com makes an account that can remove reports, at /team
 #   bash scripts/setup-aws.sh rollback                  puts the previous version of the site back
+#   bash scripts/setup-aws.sh usage                     shows how much of the free monthly allowance is used
+#   bash scripts/setup-aws.sh end-previews              deletes the preview database, so it stops using the allowance
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export AWS_REGION=eu-west-2 AWS_PAGER="" MSYS_NO_PATHCONV=1
@@ -24,10 +26,12 @@ github_environment() { # name, branch allowed to use it (none: any branch)
     gh api -X POST "repos/$REPO/environments/$1/deployment-branch-policies" -f name="$2" >/dev/null
   fi
 }
-connect() { # type, name, environments and options for the first time
-  local type=$1 name=$2; shift 2
-  if aws amplifygen3 integration get --name "$name" >/dev/null 2>&1; then echo "$name already exists"; else aws amplifygen3 integration connect "$type" --name "$name" --app "$APP" "$@"; fi
+connect() { # type, name, environments, then options used only when it is first created
+  local type=$1 name=$2 envs=() e; for e in $3; do envs+=(--env "$e"); done; shift 3
+  if aws amplifygen3 integration get --name "$name" >/dev/null 2>&1; then aws amplifygen3 integration connect --name "$name" --app "$APP" "${envs[@]}"
+  else aws amplifygen3 integration connect "$type" --name "$name" --app "$APP" "${envs[@]}" "$@"; fi
 }
+has_setting() { aws amplifygen3 var list --app "$APP" --env "$2" 2>/dev/null | grep -qE "(^|[^A-Z_])$1([^A-Z_]|\$)"; } # names only: secrets print no value
 
 case "${1:-}" in
 prepare)
@@ -43,22 +47,29 @@ prepare)
   aws amplifygen3 env edit --app "$APP" --env preview --role-arn "$(output PreviewAppRoleArn)" --role-permissions-mode full
 
   step "Integrations: Bedrock for the assistant, SNS for WhatsApp"
-  connect bedrock heatwave_ai --arn "arn:aws:bedrock:$AWS_REGION::foundation-model/amazon.nova-lite-v1:0" --env production --env preview
-  connect custom heatwave_whatsapp --arn "$topic" --integ-env-var "WHATSAPP_TOPIC_ARN=$topic" --env production
+  for old in BEDROCK_REGION BEDROCK_MODEL_ID WHATSAPP_TOPIC_ARN; do # set by hand in an earlier guide; they would clash
+    if has_setting "$old" production; then aws amplifygen3 var unset "$old" --app "$APP" --env production; fi
+  done
+  connect bedrock heatwave_ai "production preview" --arn "arn:aws:bedrock:$AWS_REGION::foundation-model/amazon.nova-lite-v1:0"
+  connect custom heatwave_whatsapp production --arn "$topic" --integ-env-var "WHATSAPP_TOPIC_ARN=$topic"
 
-  step "GitHub: main deploys to production, pull requests get a preview"
+  step "GitHub: main deploys to production, pull requests labelled preview get one"
   github_environment production main
   github_environment preview
 
   step "App secret" # made here, sent straight to where it is needed, never shown or saved
-  if gh secret list --repo "$REPO" --env production --json name --jq '.[].name' | grep -qx APP_SECRET; then echo "Already set"
-  else
+  if ! has_setting APP_SECRET preview; then
     openssl rand -hex 32 | tr -d '\r\n' | aws amplifygen3 var set APP_SECRET --secret --app "$APP" --env preview
+  fi
+  # The live app and GitHub must hold the same secret, so if either lacks it both get a new one.
+  if has_setting APP_SECRET production && gh secret list --repo "$REPO" --env production --json name --jq '.[].name' | grep -qx APP_SECRET; then echo "Already set"
+  else
     secret=$(openssl rand -hex 32)
     printf %s "$secret" | aws amplifygen3 var set APP_SECRET --secret --app "$APP" --env production
     printf %s "$secret" | gh secret set APP_SECRET --repo "$REPO" --env production
     unset secret
   fi
+  gh label create preview --repo "$REPO" --description "Deploy a preview of this pull request" --force >/dev/null
   gh variable set DEPLOY_ROLE_ARN --repo "$REPO" --body "$(output DeployRoleArn)"
   gh variable set PREVIEW_DEPLOY_ROLE_ARN --repo "$REPO" --body "$(output PreviewDeployRoleArn)"
   step "Ready. Next: bash scripts/setup-aws.sh deploy" ;;
@@ -80,5 +91,10 @@ moderator)
 rollback)
   aws amplifygen3 rollback --app "$APP" --env production
   step "The previous version is back. Fix main before the next push, or the push will replace it" ;;
-*) sed -n '2,7p' "$0"; exit 1 ;;
+usage)
+  aws amplifygen3 app get --app "$APP" ;;
+end-previews)
+  aws amplifygen3 branch delete --app "$APP" --env preview --name source-upload --allow-deployed-branch --yes
+  step "The preview database is gone. The next labelled pull request makes a new one" ;;
+*) sed -n '2,9p' "$0"; exit 1 ;;
 esac

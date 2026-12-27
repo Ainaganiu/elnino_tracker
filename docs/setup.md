@@ -16,7 +16,18 @@ This creates, from `infra/setup.yaml`, the roles, the WhatsApp topic and an emai
 bash scripts/setup-aws.sh deploy
 ```
 
-Later, every push to `main` deploys by itself, and every pull request gets its own preview with its own database. The addresses are in the summary of the GitHub Actions run.
+Later, every push to `main` deploys by itself. The address is in the summary of the GitHub Actions run.
+
+### Previews
+
+Add the `preview` label to a pull request to deploy it for checking. Previews share one database, separate from the live one.
+
+**The preview database never sleeps and uses the same free monthly allowance as the live site. If the allowance runs out, Amplify pauses both until the next month.** So end previews when you finish, and check the use now and then:
+
+```bash
+bash scripts/setup-aws.sh end-previews
+bash scripts/setup-aws.sh usage
+```
 
 ## 3. Turn on the evening alerts
 
