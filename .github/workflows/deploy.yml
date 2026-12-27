@@ -50,7 +50,6 @@ jobs:
           aws-region: eu-west-2
       - name: Deploy
         run: |
-          set -o pipefail
-          aws amplifygen3 deploy -e "$TARGET" | tee "$RUNNER_TEMP/deploy.log"
-          # "Visit" is the environment's address. "Deployment URL" always shows this exact version.
-          { echo "### $TARGET"; grep -E 'Visit:' "$RUNNER_TEMP/deploy.log"; aws amplifygen3 deployment get -e "$TARGET" | grep 'Deployment URL'; } >> "$GITHUB_STEP_SUMMARY" || true
+          aws amplifygen3 deploy -e "$TARGET"
+          # "URL" is the address that always shows the newest version. "Deployment URL" stays on this one.
+          { echo "### $TARGET"; aws amplifygen3 env get -e "$TARGET" | grep 'URL:'; aws amplifygen3 deployment get -e "$TARGET" | grep 'Deployment URL'; } >> "$GITHUB_STEP_SUMMARY" || true

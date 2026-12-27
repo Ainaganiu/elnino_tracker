@@ -8,7 +8,7 @@ Region: London (`eu-west-2`). You run these steps once. After that, every push t
 bash scripts/setup-aws.sh prepare YOUR_EMAIL
 ```
 
-This creates, from `infra/setup.yaml`, the roles, the WhatsApp topic and an email warning when costs pass half of $10 a month. It then creates the Amplify app, connects its integrations and sets the GitHub variables. The app and each deploy role can do only what the template lists. If it says the GitHub provider already exists, add `ExistingGitHubProviderArn=<its ARN>` to the `stack BudgetEmail` line in the script.
+This creates, from `infra/setup.yaml`, the roles, the WhatsApp topic and an email warning when costs pass half of $10 a month. It then sets up the Amplify app `elnino-tracker` (creating it if needed), connects its integrations, sets the GitHub variables and turns off Amplify's own deploys, so that nothing goes live before the tests pass. The app and each deploy role can do only what the template lists. If it says the GitHub provider already exists, add `ExistingGitHubProviderArn=<its ARN>` to the `stack BudgetEmail` line in the script.
 
 ## 2. Put it online
 
@@ -22,7 +22,7 @@ Later, every push to `main` deploys by itself. The address is in the summary of 
 
 Add the `preview` label to a pull request to deploy it for checking. Previews share one database, separate from the live one.
 
-**The preview database never sleeps and uses the same free monthly allowance as the live site. If the allowance runs out, Amplify pauses both until the next month.** So end previews when you finish, and check the use now and then:
+**The preview database never sleeps and uses the same free monthly allowance as the live site. If the allowance runs out, Amplify pauses both.** They do not come back by themselves: on the first of the next month, run `aws amplifygen3 backend resume --app elnino-tracker --region eu-west-2`. So end previews when you finish, and check the use now and then:
 
 ```bash
 bash scripts/setup-aws.sh end-previews
@@ -32,7 +32,7 @@ bash scripts/setup-aws.sh usage
 ## 3. Turn on the evening alerts
 
 ```bash
-bash scripts/setup-aws.sh live https://YOUR_LIVE_ADDRESS
+bash scripts/setup-aws.sh live https://elnino-tracker.amplify.app
 ```
 
 ## 4. Make yourself a moderator
