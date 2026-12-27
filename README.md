@@ -17,7 +17,7 @@ Built with Next.js on AWS Amplify, for the AWS "Amplify Your Ideas" hackathon (`
 | Amplify feature | Used for |
 | --- | --- |
 | Hosting | The Next.js site and its API routes, deployed by GitHub Actions |
-| Preview and rollback | Each pull request gets a preview with its own database; one command restores the previous version |
+| Preview and rollback | Pull requests labelled `preview` are deployed for checking, with a database apart from the live one; one command restores the previous version |
 | Database | PostgreSQL for reports, alert requests and usage limits, with row level security |
 | Data API | Every read and write, from the server and from the moderation page |
 | Auth | Moderator sign-in at `/team` to remove false or abusive reports. Visitors never sign in |

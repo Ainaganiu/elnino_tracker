@@ -55,7 +55,8 @@ test("only a signed-in moderator can remove a report", async () => {
   assert.deepEqual(await as("authenticated", remove, [], "moderator-1"), [{ note: "false alarm" }]);
 });
 test("sign-up stays closed, because every account is a moderator", async () => {
-  const { auth } = JSON.parse(await readFile(new URL("amplify.jsonc", root), "utf8")).backend;
+  const { backend: { auth }, env } = JSON.parse(await readFile(new URL("amplify.jsonc", root), "utf8"));
+  for (const [name, own] of Object.entries<{ backend?: object }>(env)) assert.equal(own.backend, undefined, `${name} must not replace the shared sign-in settings`);
   assert.equal(auth.emailAndPassword.disableSignUp, true);
   assert.deepEqual(Object.keys(auth).sort(), ["appName", "emailAndPassword"], "no other way to create an account");
 });

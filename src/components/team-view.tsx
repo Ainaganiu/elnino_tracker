@@ -75,22 +75,36 @@ function SignIn({ onDone }: { onDone: () => void }) {
   );
 }
 
+const PAGE = 100;
+/** The newest reports, or those older than the last one shown. */
+function page(before?: string) {
+  const query = backend!.from("reports").select("id, category, note, lat, lon, created_at").order("created_at", { ascending: false }).limit(PAGE);
+  return before ? query.lt("created_at", before) : query;
+}
+
 function Reports({ onSignedOut }: { onSignedOut: () => void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [more, setMore] = useState(false);
 
   useEffect(() => {
     let current = true;
-    void backend!.from("reports").select("id, category, note, lat, lon, created_at").order("created_at", { ascending: false }).limit(200)
-      .then(({ data, error }) => {
-        if (!current) return;
-        setRows((data ?? []) as Row[]);
-        if (error) setMessage("Reports did not load. Reload the page to try again.");
-      });
+    void page().then(({ data, error }) => {
+      if (!current) return;
+      setRows((data ?? []) as Row[]);
+      setMore(data?.length === PAGE);
+      if (error) setMessage("Reports did not load. Reload the page to try again.");
+    });
     return () => { current = false; };
   }, []);
 
+  async function loadMore() {
+    const { data, error } = await page(rows?.at(-1)?.created_at);
+    if (error) return setMessage("Older reports did not load. Try again.");
+    setRows((all) => [...(all ?? []), ...((data ?? []) as Row[])]);
+    setMore(data?.length === PAGE);
+  }
   async function remove(id: string) {
     const { data, error } = await backend!.from("reports").delete().eq("id", id).select("id");
     setAsking(null);
@@ -118,6 +132,7 @@ function Reports({ onSignedOut }: { onSignedOut: () => void }) {
           </li>
         ))}
       </ul>
+      {more && <button type="button" className="button button-line" onClick={loadMore}>Show older reports</button>}
     </Frame>
   );
 }
